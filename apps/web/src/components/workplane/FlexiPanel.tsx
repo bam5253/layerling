@@ -4,7 +4,7 @@ import { GuideHelpLink } from "@/components/GuideHelpLink";
 import { MovableToolPanel } from "@/components/workplane/MovableToolPanel";
 import { Check, LoaderCircle, X } from "lucide-react";
 import { EdgeModifierSlider } from "@/components/workplane/EdgeModifierPanel";
-import { MAX_FLEXI_CLEARANCE, MAX_FLEXI_FOLD, MAX_FLEXI_JOINTS, MAX_FLEXI_SWING, MIN_FLEXI_CLEARANCE, MIN_FLEXI_SWING, type FlexiBend } from "@/lib/flexiJoints";
+import { flexiMaxSwing, MAX_FLEXI_CLEARANCE, MAX_FLEXI_JOINTS, MIN_FLEXI_CLEARANCE, MIN_FLEXI_SWING, type FlexiBend } from "@/lib/flexiJoints";
 import { t } from "@/lib/i18n";
 import { useLanguage } from "@/lib/useLanguage";
 import type { WorkplaneWorkspaceSettings } from "@/types/layerling";
@@ -24,12 +24,13 @@ export type FlexiToolSettings = {
 };
 
 const AXES: readonly FlexiToolSettings["axis"][] = ["auto", "x", "z"];
-const BENDS: readonly FlexiBend[] = ["side", "fold"];
+const BENDS: readonly FlexiBend[] = ["side", "pin", "fold"];
 
 /**
  * Flexi joints (Liane's mail, 29.10.2026): a flat body cut into links along its length, with a joint printed in place
- * at every cut, so the links swing to the sides - a fish, a snake or a dragon of one's own drawing; or fold up and down,
- * as the bands of a flexi keychain do (Michael's mail, 01.11.2026).
+ * at every cut, so the links swing to the sides - a fish, a snake or a dragon of one's own drawing; or swing wider on a
+ * pin through an eye, as the legs of a flexi animal do; or fold up and down, as the bands of a flexi keychain do
+ * (Michael's mail, 01.11.2026).
  */
 export function FlexiPanel({
   targetName,
@@ -57,6 +58,7 @@ export function FlexiPanel({
   const title = t("flexi.title");
   const endMax = Math.max(1, Math.round(length / 2));
   const fold = settings.bend === "fold";
+  const pin = settings.bend === "pin";
   return (
     <MovableToolPanel className="edge-modifier-panel shell-panel offset-panel flexi-panel" ariaLabel={title}>
       {(handleProps) => (<>
@@ -73,7 +75,7 @@ export function FlexiPanel({
 
       <div className="edge-modifier-target">
         <strong>{targetName}</strong>
-        <span>{t(fold ? "flexi.helpFold" : "flexi.help")}</span>
+        <span>{t(fold ? "flexi.helpFold" : pin ? "flexi.helpPin" : "flexi.help")}</span>
       </div>
 
       <div className="edge-modifier-field shell-openings" role="radiogroup" aria-label={t("flexi.axis")}>
@@ -142,7 +144,7 @@ export function FlexiPanel({
         label={t(fold ? "flexi.fold" : "flexi.swing")}
         value={settings.swing}
         min={MIN_FLEXI_SWING}
-        max={fold ? MAX_FLEXI_FOLD : MAX_FLEXI_SWING}
+        max={flexiMaxSwing(settings.bend)}
         step={1}
         unit="°"
         workspace={workspace}
@@ -158,7 +160,7 @@ export function FlexiPanel({
       )}
       {fold || settings.autoSize ? null : (
         <EdgeModifierSlider
-          label={t("flexi.size")}
+          label={t(pin ? "flexi.pinSize" : "flexi.size")}
           value={settings.size}
           min={4}
           max={30}

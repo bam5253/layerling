@@ -46,7 +46,7 @@ import { DEFAULT_TEXT_LAYERS, layerTextKeyringArgument, placedKeyring, layerText
 import { limitedText } from "@/lib/textLength";
 import { NAME_TAG_LAYERS, NAME_TAG_LETTER_SIZE, textKerningPatch, textLetterSize, textLetterSizePatch, textShrinkPatch, textSpacingPatch } from "@/lib/nameTag";
 import { DEFAULT_ICON_TAG_WIDTH, ICON_TAG_LAYERS, iconLayersReach, iconTagFinishedWidth, iconWidthInFinished, MAX_ICON_TAG_WIDTH, MIN_ICON_TAG_WIDTH, isIconLayerBody, layersOnlyRecolored, normalizeIconTagCount } from "@/lib/iconTag";
-import { automaticFlexiJoints, automaticFoldJoints, DEFAULT_FLEXI_FOLD, FLEXI_DEFAULTS, normalizeFlexiOptions, type FlexiOptions } from "@/lib/flexiJoints";
+import { automaticFlexiJoints, automaticFoldJoints, FLEXI_DEFAULTS, normalizeFlexiOptions, type FlexiOptions, automaticPinJoints, flexiDefaultSwing } from "@/lib/flexiJoints";
 import { isLidBox, lidBodyUp, lidGroupBody, lidLatchOnBox, lidGroupBodyResized, lidGroupStretched, lidOnOtherEndOnly, lidOnTop, lidPartsTurned, lidPlaceAgain, lidSetMoved, lidSetToPlateMiddle, lidsAllOnTop, lidBodyUnderTexture, lidToChange, lidTurnedWithHinge, lidTurnsWithHinge } from "@/lib/lidGroup";
 import { shellInsertForShapes, shellInsertLaid } from "@/lib/shellInsertShapes";
 import { SHELL_INSERT_LID_ROOM, SHELL_INSERT_ROOF_ROOM } from "@/lib/shellInsert";
@@ -26500,8 +26500,14 @@ export function LayerlingEditor({
             onChange={(patch) => setFlexiTool((current) => {
               if (!current) return current;
               // Another way of bending suggests its own joints and angle.
+              const width = flexiTool.axis === "x" ? extent.z : flexiTool.axis === "z" ? extent.x : Math.min(extent.x, extent.z);
               const turned = patch.bend && patch.bend !== current.bend
-                ? { joints: patch.bend === "fold" ? automaticFoldJoints(length) : automaticFlexiJoints(length, flexiTool.axis === "x" ? extent.z : flexiTool.axis === "z" ? extent.x : Math.min(extent.x, extent.z)), swing: patch.bend === "fold" ? DEFAULT_FLEXI_FOLD : FLEXI_DEFAULTS.swing }
+                ? {
+                    joints: patch.bend === "fold" ? automaticFoldJoints(length) : patch.bend === "pin" ? automaticPinJoints(length, width) : automaticFlexiJoints(length, width),
+                    swing: flexiDefaultSwing(patch.bend),
+                    // A knuckle starts at 12 mm, a pin's eye at 10 mm, when the size is not left to the tool.
+                    size: patch.bend === "pin" ? 10 : 12,
+                  }
                 : {};
               return { ...current, ...turned, ...patch, error: null };
             })}

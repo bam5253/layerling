@@ -22,20 +22,27 @@ import type { WorkplaneShape } from "@/types/layerling";
  * every joint lies flat across the cut, halfway up the body, and the cut is a hinge of knuckles side by side, those of
  * the two links taking turns, with a cone on each knuckle of the one link reaching into the next knuckle of the other.
  * The cut beside the knuckles is a V seen from the side, open upwards and downwards by the fold angle.
+ *
+ * Or the links swing to the sides on a pin, as the legs of many printed flexi animals do: an eye and clevis. The link
+ * before the cut ends in an eye, a round plate halfway up the body with a window through it; the link after the cut
+ * reaches over and under the eye with two flat tongues, joined by an upright post through the window. Every part of it
+ * prints without support: the tongue below lies on the plate, the eye and the tongue above bridge the clearance over the
+ * part below. The cut beside the joint is the same V as for the knuckle, so the links swing wider than a knuckle lets
+ * them, up to 90 degrees to either side.
  */
 
 /** The axis of the scene the links follow: x, or z (the depth, shown as Y). */
 export type FlexiAxis = "x" | "z";
 
-/** Which way the links move: to the sides, in the plate's plane, or up and down, folding about the cut. */
-export type FlexiBend = "side" | "fold";
+/** Which way the links move: to the sides on a knuckle or a pin, in the plate's plane, or up and down, folding about the cut. */
+export type FlexiBend = "side" | "fold" | "pin";
 
 /**
  * How many joints (left out: as many as the body's length and width suggest), the clearance and the swing to either side,
  * in mm and degrees; the knuckle's diameter at its widest (left out: the largest that fits, up to 12 mm); how far the
  * first joint lies from the body's start and the last from its end along the axis, in mm (left out: the links are as long
  * as one another). With `bend` "fold" the swing is how far the links fold up and down, and the hinge takes its size from
- * the body's height.
+ * the body's height. With `bend` "pin" the size is the eye's diameter (left out: the largest that fits, up to 10 mm).
  */
 export type FlexiOptions = {
   axis?: FlexiAxis;
@@ -58,6 +65,9 @@ export const MAX_FLEXI_FOLD = 90;
 export const DEFAULT_FLEXI_FOLD = 45;
 /** The lowest body a folding hinge fits in, in mm. */
 export const MIN_FOLD_HEIGHT = 3.5;
+/** How far links on a pin swing to either side at most, and by default. */
+export const MAX_FLEXI_PIN_SWING = 90;
+export const DEFAULT_FLEXI_PIN_SWING = 45;
 export const MAX_FLEXI_JOINTS = 30;
 /** The knuckle's radius at its widest, in mm: smaller ones break, larger ones the automatic size does not make. */
 const MIN_KNUCKLE = 2;
@@ -82,6 +92,16 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
+/** The largest swing (or fold) a way of bending allows, in degrees. */
+export function flexiMaxSwing(bend?: FlexiBend) {
+  return bend === "fold" ? MAX_FLEXI_FOLD : bend === "pin" ? MAX_FLEXI_PIN_SWING : MAX_FLEXI_SWING;
+}
+
+/** The swing (or fold) a way of bending starts with, in degrees. */
+export function flexiDefaultSwing(bend?: FlexiBend) {
+  return bend === "fold" ? DEFAULT_FLEXI_FOLD : bend === "pin" ? DEFAULT_FLEXI_PIN_SWING : FLEXI_DEFAULTS.swing;
+}
+
 /** The options with a missing, mistyped or out-of-range value replaced by the nearest allowed one. */
 export function normalizeFlexiOptions(value?: Partial<Record<keyof FlexiOptions, unknown>> | null): FlexiOptions {
   const result: FlexiOptions = { ...FLEXI_DEFAULTS };
@@ -93,13 +113,16 @@ export function normalizeFlexiOptions(value?: Partial<Record<keyof FlexiOptions,
   if (bend === "fold") {
     result.bend = "fold";
     result.swing = DEFAULT_FLEXI_FOLD;
+  } else if (bend === "pin") {
+    result.bend = "pin";
+    result.swing = DEFAULT_FLEXI_PIN_SWING;
   }
   const joints = finiteNumber(value?.joints);
   if (joints !== null && joints >= 1) result.joints = clamp(Math.round(joints), 1, MAX_FLEXI_JOINTS);
   const clearance = finiteNumber(value?.clearance);
   if (clearance !== null) result.clearance = clamp(clearance, MIN_FLEXI_CLEARANCE, MAX_FLEXI_CLEARANCE);
   const swing = finiteNumber(value?.swing);
-  if (swing !== null) result.swing = clamp(swing, MIN_FLEXI_SWING, result.bend === "fold" ? MAX_FLEXI_FOLD : MAX_FLEXI_SWING);
+  if (swing !== null) result.swing = clamp(swing, MIN_FLEXI_SWING, flexiMaxSwing(result.bend));
   const size = finiteNumber(value?.size);
   if (size !== null && size > 0) result.size = clamp(size, 2 * MIN_KNUCKLE, 2 * MAX_KNUCKLE);
   const start = finiteNumber(value?.start);
@@ -193,6 +216,7 @@ function flexiVShift(swing: number, clearance: number) {
  * How far apart two neighbouring joints must be, so that neither one's socket nor knuckle reaches into the other's cut,
  * and the two V cuts do not meet anywhere across the body: each opens by tan(swing / 2) over the whole width there, so
  * on a wide body V cuts that crossed left the link between them without its sides (Antigravity round 30, 7).
+ * `ring` is how far round its middle a joint keeps the other link away: the socket's ring, or a pin joint's eye.
  */
 export function flexiMinimumSpacing(previous: Pick<FlexiJointPlan, "v" | "ring" | "swing" | "halfWidth">, next: Pick<FlexiJointPlan, "v" | "ring" | "swing" | "halfWidth">, clearance: number) {
   const lean = Math.tan(Math.max(previous.swing, next.swing) / 2);
@@ -594,7 +618,160 @@ function foldSides(runtime: ManifoldToplevel, plan: FlexiFoldPlan, clearance: nu
   return { a, b };
 }
 
-export type FlexiResult = { links: ManifoldSolid[]; plans: FlexiJointPlan[]; folds: FlexiFoldPlan[] } | { error: FlexiError };
+/** One pin joint (an eye and a clevis) as it is built. */
+export type FlexiPinPlan = {
+  /** Where along the axis (u) and to the side (v) the pin stands, and from where to where the body reaches there (w). */
+  u: number;
+  v: number;
+  bottom: number;
+  top: number;
+  /** The eye's radius, the post's radius, and how thick each of the two tongues is. */
+  eye: number;
+  post: number;
+  tongue: number;
+  /** How far round the pin the link before the cut keeps away below and above the eye: the eye's radius and the clearance. */
+  ring: number;
+  /** The swing to either side (radians). */
+  swing: number;
+};
+
+/** The eye's radius when none is asked for, and the smallest and largest it may be, in mm. */
+const AUTO_PIN_EYE = 5;
+const MIN_PIN_EYE = 2.6;
+const MAX_PIN_EYE = MAX_KNUCKLE;
+/** A tongue's thickness as a share of the body's height, and at least and at most, in mm. */
+const PIN_TONGUE_SHARE = 0.22;
+const MIN_PIN_TONGUE = 1.2;
+const MAX_PIN_TONGUE = 3;
+/** The eye's height at least, the wall round its window at least, and the post's radius at least, in mm. */
+const MIN_PIN_BAND = 2;
+const MIN_PIN_WALL = 1.2;
+const MIN_PIN_POST = 1;
+
+/** The heights of a pin joint in a body `height` high: each tongue's thickness, and the eye's height between them. Null when it is too low. */
+export function flexiPinProfile(height: number, clearance: number) {
+  const tongue = clamp(PIN_TONGUE_SHARE * height, MIN_PIN_TONGUE, MAX_PIN_TONGUE);
+  const band = height - 2 * tongue - 2 * clearance;
+  return band >= MIN_PIN_BAND - 1e-9 ? { tongue, band } : null;
+}
+
+/** The lowest body a pin joint fits in, in mm: two thinnest tongues, the lowest eye and the clearance above and below it. */
+export function flexiPinMinimumHeight(clearance: number) {
+  return 2 * MIN_PIN_TONGUE + 2 * clearance + MIN_PIN_BAND;
+}
+
+/** The post's radius in an eye `eye` wide: two fifths of it, as thick as still leaves the eye a wall round its window. Null when none fits. */
+export function flexiPinPost(eye: number, clearance: number) {
+  const post = Math.min(0.4 * eye, eye - clearance - MIN_PIN_WALL);
+  return post >= MIN_PIN_POST - 1e-9 ? post : null;
+}
+
+/** The largest eye radius whose clearance round it still lies in `halfWidth` to either side of the axis. */
+export function flexiPinEyeForHalfWidth(halfWidth: number, clearance: number) {
+  return halfWidth - 0.3 - clearance;
+}
+
+/**
+ * The pin joints for a body in the joint frame, each sized to the body's cross-section at its cut: the tongues and the eye
+ * share the body's height there, and the eye is as wide as the body leaves room for round it at every height; or why
+ * they do not fit (joints counted from 1).
+ */
+function planPins(runtime: ManifoldToplevel, body: ManifoldSolid, positions: readonly number[], options: FlexiOptions, created: { delete?: () => void }[]): FlexiPinPlan[] | FlexiError {
+  const alongUp = body.transform(ALONG_UP);
+  created.push(alongUp);
+  const swing = (options.swing * Math.PI) / 180;
+  const plans: FlexiPinPlan[] = [];
+  for (const [index, u] of positions.entries()) {
+    const site = jointSite(runtime, alongUp, u, created);
+    if (!site) return { code: "tooThin", joint: index + 1, value: 0 };
+    const height = site.top - site.bottom;
+    const profile = flexiPinProfile(height, options.clearance);
+    if (!profile) return { code: "tooFlat", joint: index + 1, value: height };
+    // An eye asked for smaller than holds a post is made as small as still does.
+    const asked = options.size !== undefined ? Math.max(MIN_PIN_EYE, options.size / 2) : AUTO_PIN_EYE;
+    let eye = Math.min(asked, MAX_PIN_EYE, flexiPinEyeForHalfWidth(site.halfWidth, options.clearance));
+    let plan: FlexiPinPlan | null = null;
+    while (eye >= MIN_PIN_EYE) {
+      const post = flexiPinPost(eye, options.clearance);
+      const ring = eye + options.clearance;
+      // The eye and the tongues are cut from the body, so it must be there all round them, from its foot to its top.
+      const disc = runtime.CrossSection.circle(ring, 48);
+      const probe = disc.extrude(height - 0.4).translate([u, site.v, site.bottom + 0.2]);
+      const inside = body.intersect(probe);
+      created.push(disc, probe, inside);
+      if (post !== null && inside.volume() >= 0.97 * probe.volume()) {
+        plan = { u, v: site.v, bottom: site.bottom, top: site.top, eye, post, tongue: profile.tongue, ring, swing };
+        break;
+      }
+      eye *= 0.85;
+    }
+    if (!plan) return { code: "tooThin", joint: index + 1, value: 2 * site.halfWidth };
+    const previous = plans[plans.length - 1];
+    if (previous && plan.u - previous.u < flexiMinimumSpacing(previous, plan, options.clearance)) {
+      return { code: "tooClose", joint: index + 1, value: flexiMinimumSpacing(previous, plan, options.clearance) };
+    }
+    plans.push(plan);
+  }
+  return plans;
+}
+
+/**
+ * The two sides of a pin joint, as jointSides makes them for a knuckle: the link before the cut (A) has its side of the V
+ * beyond the clearance round the eye, and in the eye's height also the eye itself, with its window; the link after it (B)
+ * has its side of the V beyond that clearance, the two tongues - its side of the V and the eye's disc, below and above
+ * the eye - and the post joining them through the window. The two never come nearer than the clearance: across the V,
+ * round the eye, round the post, and between the eye and the tongues.
+ */
+function pinSides(runtime: ManifoldToplevel, plan: FlexiPinPlan, clearance: number, low: number, high: number, far: number, created: { delete?: () => void }[]) {
+  const track = <T extends { delete?: () => void }>(value: T) => {
+    created.push(value);
+    return value;
+  };
+  const half = Math.PI / 2 - plan.swing / 2;
+  const shift = clearance / 2 / Math.sin(half);
+  const ray = (from: [number, number], angle: number): [number, number] => [from[0] + far * Math.cos(angle), from[1] + far * Math.sin(angle)];
+  const sector = (apex: [number, number], middle: number) => prism(runtime, [apex, ray(apex, middle - half), ray(apex, middle), ray(apex, middle + half)], low, high, created);
+  /** An upright round column about the pin, `radius` wide, from `from` to `to`. */
+  const column = (radius: number, from: number, to: number) => {
+    const circle = track(runtime.CrossSection.circle(radius, clamp(Math.ceil((2 * Math.PI * radius) / 0.4), 32, 128)));
+    return track(circle.extrude(to - from).translate([plan.u, plan.v, from]));
+  };
+  /** Everything from `from` to `to` in height. */
+  const slab = (from: number, to: number) => prism(runtime, [[plan.u - far, plan.v - far], [plan.u + far, plan.v - far], [plan.u + far, plan.v + far], [plan.u - far, plan.v + far]], from, to, created);
+  const lowerTop = plan.bottom + plan.tongue;
+  const upperBottom = plan.top - plan.tongue;
+
+  const sideA = sector([plan.u - shift, plan.v], Math.PI);
+  const sideB = sector([plan.u + shift, plan.v], 0);
+  const clear = column(plan.ring, low, high);
+  const disc = column(plan.eye, low, high);
+
+  const outerA = track(sideA.subtract(clear));
+  const window = column(plan.post + clearance, low, high);
+  const eyeBand = slab(lowerTop + clearance, upperBottom - clearance);
+  const eye = track(track(track(runtime.Manifold.union([sideA, disc])).intersect(eyeBand)).subtract(window));
+  const a = track(runtime.Manifold.union([outerA, eye]));
+
+  const outerB = track(sideB.subtract(clear));
+  const tongueBands = track(runtime.Manifold.union([slab(low, lowerTop), slab(upperBottom, high)]));
+  const tongues = track(track(runtime.Manifold.union([sideB, disc])).intersect(tongueBands));
+  const post = column(plan.post, low, high);
+  const b = track(runtime.Manifold.union([outerB, tongues, post]));
+  return { a, b };
+}
+
+/**
+ * How many pin joints a body `length` long and `width` wide gets when none are asked for: as many as leave links long
+ * enough for the spacing two eyes of the automatic size need (flexiMinimumSpacing, the body straight).
+ */
+export function automaticPinJoints(length: number, width: number, clearance = FLEXI_DEFAULTS.clearance, swing = DEFAULT_FLEXI_PIN_SWING) {
+  const eye = clamp(flexiPinEyeForHalfWidth(width / 2, clearance), MIN_PIN_EYE, AUTO_PIN_EYE);
+  const ring = eye + clearance;
+  const spacing = 2 * ring + 2 * clearance + 0.5 + 2 * ring * Math.tan((swing * Math.PI) / 360);
+  return clamp(Math.floor(length / spacing) - 1, 1, 15);
+}
+
+export type FlexiResult = { links: ManifoldSolid[]; plans: FlexiJointPlan[]; folds: FlexiFoldPlan[]; pins: FlexiPinPlan[] } | { error: FlexiError };
 
 /**
  * How many joints a body `length` long and `width` wide gets when none are asked for: as many as leave links long enough
@@ -640,14 +817,15 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
     const high = bounds.max[2] + 1;
     const far = 4 * Math.hypot(length, width, high - low) + 20;
     const fold = options.bend === "fold";
-    let count = options.joints ?? (fold ? automaticFoldJoints(length) : automaticFlexiJoints(length, width, options.clearance, options.swing));
-    let plans: FlexiJointPlan[] | FlexiFoldPlan[] | FlexiError;
+    const pin = options.bend === "pin";
+    let count = options.joints ?? (fold ? automaticFoldJoints(length) : pin ? automaticPinJoints(length, width, options.clearance, options.swing) : automaticFlexiJoints(length, width, options.clearance, options.swing));
+    let plans: FlexiJointPlan[] | FlexiFoldPlan[] | FlexiPinPlan[] | FlexiError;
     for (;;) {
       const positions = flexiJointPositions(bounds.min[0], bounds.max[0], count, options.start, options.end);
       if (positions.some((u) => u <= bounds.min[0] + 1 || u >= bounds.max[0] - 1) || positions.some((u, index) => index > 0 && u <= positions[index - 1])) {
         return { error: { code: "tooShort" } };
       }
-      plans = fold ? planFolds(runtime, local, positions, options, created) : planJoints(runtime, local, positions, options, created);
+      plans = fold ? planFolds(runtime, local, positions, options, created) : pin ? planPins(runtime, local, positions, options, created) : planJoints(runtime, local, positions, options, created);
       if (!("code" in plans) || plans.code !== "tooClose" || options.joints !== undefined || count <= 1) break;
       count -= 1;
     }
@@ -655,7 +833,9 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
 
     const sides = fold
       ? (plans as FlexiFoldPlan[]).map((plan) => foldSides(runtime, plan, options.clearance, low, high, far, created))
-      : (plans as FlexiJointPlan[]).map((plan) => jointSides(runtime, plan, options.clearance, low, high, far, created));
+      : pin
+        ? (plans as FlexiPinPlan[]).map((plan) => pinSides(runtime, plan, options.clearance, low, high, far, created))
+        : (plans as FlexiJointPlan[]).map((plan) => jointSides(runtime, plan, options.clearance, low, high, far, created));
     for (let index = 0; index <= plans.length; index += 1) {
       const before = index > 0 ? sides[index - 1].b : null;
       const after = index < plans.length ? sides[index].a : null;
@@ -670,7 +850,9 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
       links.push(link.transform(toWorld(frame)));
     }
     handedOver = true;
-    return fold ? { links, plans: [], folds: plans as FlexiFoldPlan[] } : { links, plans: plans as FlexiJointPlan[], folds: [] };
+    if (fold) return { links, plans: [], folds: plans as FlexiFoldPlan[], pins: [] };
+    if (pin) return { links, plans: [], folds: [], pins: plans as FlexiPinPlan[] };
+    return { links, plans: plans as FlexiJointPlan[], folds: [], pins: [] };
   } catch (error) {
     return { error: { code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") } };
   } finally {
@@ -758,10 +940,10 @@ export async function articulateShapes(targets: readonly WorkplaneShape[], given
       if (!shape) return { links: null, error: flexiErrorMessage({ code: "empty", joint: index + 1 }) };
       links.push(canonicalizeShape({ ...shape, hidden: false }));
     }
-    const swing = Math.min(...[...result.plans, ...result.folds].map((plan) => (plan.swing * 180) / Math.PI));
+    const swing = Math.min(...[...result.plans, ...result.folds, ...result.pins].map((plan) => (plan.swing * 180) / Math.PI));
     const box = body.boundingBox();
     const axis = given.axis ?? (box.max[0] - box.min[0] >= box.max[2] - box.min[2] ? "x" : "z");
-    return { links, joints: result.plans.length + result.folds.length, swing: Math.round(swing), axis, bend: given.bend ?? "side" };
+    return { links, joints: result.plans.length + result.folds.length + result.pins.length, swing: Math.round(swing), axis, bend: given.bend ?? "side" };
   } catch (error) {
     return { links: null, error: flexiErrorMessage({ code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") }) };
   } finally {
