@@ -24,13 +24,14 @@ export type FlexiToolSettings = {
 };
 
 const AXES: readonly FlexiToolSettings["axis"][] = ["auto", "x", "z"];
-const BENDS: readonly FlexiBend[] = ["side", "pin", "fold"];
+const BENDS: readonly FlexiBend[] = ["side", "pin", "fold", "chain", "rings"];
 
 /**
  * Flexi joints (Liane's mail, 29.10.2026): a flat body cut into links along its length, with a joint printed in place
  * at every cut, so the links swing to the sides - a fish, a snake or a dragon of one's own drawing; or swing wider on a
  * pin through an eye, as the legs of a flexi animal do; or fold up and down, as the bands of a flexi keychain do
- * (Michael's mail, 01.11.2026).
+ * (Michael's mail, 01.11.2026); or hang together like a chain, turning both ways, as the body of a flexi animal does,
+ * or on rings hooked through each other, as a real chain does.
  */
 export function FlexiPanel({
   targetName,
@@ -59,6 +60,8 @@ export function FlexiPanel({
   const endMax = Math.max(1, Math.round(length / 2));
   const fold = settings.bend === "fold";
   const pin = settings.bend === "pin";
+  const chain = settings.bend === "chain";
+  const rings = settings.bend === "rings";
   return (
     <MovableToolPanel className="edge-modifier-panel shell-panel offset-panel flexi-panel" ariaLabel={title}>
       {(handleProps) => (<>
@@ -75,7 +78,7 @@ export function FlexiPanel({
 
       <div className="edge-modifier-target">
         <strong>{targetName}</strong>
-        <span>{t(fold ? "flexi.helpFold" : pin ? "flexi.helpPin" : "flexi.help")}</span>
+        <span>{t(fold ? "flexi.helpFold" : pin ? "flexi.helpPin" : chain ? "flexi.helpChain" : rings ? "flexi.helpRings" : "flexi.help")}</span>
       </div>
 
       <div className="edge-modifier-field shell-openings" role="radiogroup" aria-label={t("flexi.axis")}>
@@ -160,7 +163,7 @@ export function FlexiPanel({
       )}
       {fold || settings.autoSize ? null : (
         <EdgeModifierSlider
-          label={t(pin ? "flexi.pinSize" : "flexi.size")}
+          label={t(pin ? "flexi.pinSize" : chain ? "flexi.chainSize" : rings ? "flexi.ringsSize" : "flexi.size")}
           value={settings.size}
           min={4}
           max={30}

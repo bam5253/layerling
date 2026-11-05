@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  automaticChainJoints,
+  automaticRingJoints,
   automaticFlexiJoints,
   automaticPinJoints,
+  flexiChainAxisHeight,
+  flexiChainBar,
+  flexiChainMeasures,
+  flexiChainMinimumHeight,
+  flexiChainTongueForHalfWidth,
   flexiDefaultSwing,
   flexiJointPositions,
   flexiKnuckleForHalfWidth,
@@ -12,6 +19,7 @@ import {
   flexiPinMinimumHeight,
   flexiPinPost,
   flexiPinProfile,
+  flexiRingMeasures,
   flexiRingRadius,
   normalizeFlexiOptions,
 } from "@/lib/flexiJoints";
@@ -52,6 +60,90 @@ describe("flexi links on a pin", () => {
     expect(automaticPinJoints(100, 16, 0.4, 90)).toBeLessThan(automaticPinJoints(100, 16, 0.4, 20));
     expect(automaticPinJoints(200, 8)).toBeGreaterThan(automaticPinJoints(200, 16));
     expect(automaticPinJoints(20, 16)).toBe(1);
+  });
+});
+
+describe("flexi links on rings", () => {
+  it("takes rings as a way of bending, starts at 30 degrees and turns up to 45", () => {
+    expect(normalizeFlexiOptions({ bend: "rings" })).toEqual({ bend: "rings", clearance: 0.4, swing: 30 });
+    expect(normalizeFlexiOptions({ bend: "Rings", swing: 80 })).toMatchObject({ bend: "rings", swing: 45 });
+    expect(flexiMaxSwing("rings")).toBe(45);
+    expect(flexiDefaultSwing("rings")).toBe(30);
+  });
+
+  it("makes the tube an eighth of the rings, so they hook with as much play as the tube is thick, and keeps the bodies apart", () => {
+    const rings = flexiRingMeasures(12, 0.4, 30)!;
+    expect(rings.tube).toBeCloseTo(1.5, 9);
+    expect(rings.radius).toBeCloseTo(4.5, 9);
+    // Each bend reaches to the middle of the other: tube to tube across the middle line's radius.
+    expect(rings.radius - 2 * rings.tube).toBeCloseTo(rings.tube, 9);
+    // The other ring's tip, half a radius past the cut, stays the clearance from the body's end.
+    expect(rings.gap / 2 - (rings.radius / 2 + rings.tube)).toBeCloseTo(0.4, 9);
+    expect(flexiRingMeasures(40, 0.4, 30)!.tube).toBe(4);
+    expect(flexiRingMeasures(7.9, 0.4, 30)).toBeNull();
+  });
+
+  it("suggests more pairs of rings for a longer body and at least one", () => {
+    expect(automaticRingJoints(200, 12)).toBeGreaterThan(automaticRingJoints(100, 12));
+    expect(automaticRingJoints(20, 12)).toBe(1);
+  });
+});
+
+describe("flexi links like a chain", () => {
+  it("takes the chain as a way of bending, starts at 30 degrees and turns up to 45", () => {
+    expect(normalizeFlexiOptions({ bend: "chain" })).toEqual({ bend: "chain", clearance: 0.4, swing: 30 });
+    expect(normalizeFlexiOptions({ bend: "Chain", swing: 120 })).toMatchObject({ bend: "chain", swing: 45 });
+    expect(flexiMaxSwing("chain")).toBe(45);
+    expect(flexiDefaultSwing("chain")).toBe(30);
+  });
+
+  it("makes the crossbar three tenths of the tongue, as thick as leaves a wall over the tunnel's pointed roof", () => {
+    expect(flexiChainBar(4.5, 10, 0.4)).toBeCloseTo(1.35, 9);
+    expect(flexiChainBar(10, 30, 0.4)).toBe(2.5);
+    // In a low body the roof's point and the wall over it set the bar's size.
+    const low = flexiChainBar(4.5, 6, 0.4)!;
+    expect((low + 0.4) * Math.SQRT2 + 1).toBeCloseTo(3, 9);
+    expect(flexiChainMinimumHeight(0.4)).toBeCloseTo(5.96, 2);
+    expect(flexiChainBar(4.5, 5.9, 0.4)).toBeNull();
+  });
+
+  it("lowers the joint so the tongue's ball stands on the plate with a 45 degree side, halfway up in a low body", () => {
+    expect(flexiChainAxisHeight(4.5, 10)).toBeCloseTo(4.5 / Math.SQRT2, 9);
+    expect(flexiChainAxisHeight(4.5, 6)).toBe(3);
+    // The tunnel keeps a wall below it too.
+    const bar = flexiChainBar(4.5, 10, 0.4)!;
+    expect(flexiChainAxisHeight(4.5, 10) - bar - 0.4).toBeGreaterThanOrEqual(1 - 1e-9);
+  });
+
+  it("fits the tongue and its arms into the body's half width", () => {
+    for (const half of [5, 7, 15]) {
+      const tongue = flexiChainTongueForHalfWidth(half, 0.4);
+      const measures = flexiChainMeasures(tongue, 1, 0.4, 30)!;
+      expect(tongue + 0.4 + measures.arm).toBeCloseTo(half - 0.3, 9);
+    }
+  });
+
+  it("keeps the neck clear of the arms turned by the swing, and swings less when the neck would be too thin", () => {
+    const wide = flexiChainMeasures(4.5, 1.35, 0.4, 30)!;
+    expect(wide.neck).toBeCloseTo(2.25, 9);
+    expect((wide.swing * 180) / Math.PI).toBeCloseTo(30, 9);
+    for (const [tongue, bar, swing] of [[4.5, 1.35, 45], [3.4, 1.02, 45], [6, 1.8, 20]]) {
+      const measures = flexiChainMeasures(tongue, bar, 0.4, swing)!;
+      const inner = tongue + 0.4;
+      expect(measures.neck + 0.4).toBeLessThanOrEqual(inner * Math.cos(measures.swing) - measures.back * Math.sin(measures.swing) + 1e-9);
+      expect(measures.neck).toBeGreaterThanOrEqual(1 - 1e-9);
+      // The arms turn inside the round space the other link keeps clear.
+      expect(measures.reach).toBeGreaterThan(Math.hypot(measures.back, inner + measures.arm));
+      expect(measures.ring).toBeGreaterThan(measures.reach);
+    }
+    const small = flexiChainMeasures(3.4, 1.02, 0.4, 45)!;
+    expect((small.swing * 180) / Math.PI).toBeLessThan(45);
+    expect((small.swing * 180) / Math.PI).toBeGreaterThan(30);
+  });
+
+  it("suggests more joints for a longer body and at least one", () => {
+    expect(automaticChainJoints(200, 14)).toBeGreaterThan(automaticChainJoints(100, 14));
+    expect(automaticChainJoints(20, 14)).toBe(1);
   });
 });
 
