@@ -29,13 +29,28 @@ import type { WorkplaneShape } from "@/types/layerling";
  * prints without support: the tongue below lies on the plate, the eye and the tongue above bridge the clearance over the
  * part below. The cut beside the joint is the same V as for the knuckle, so the links swing wider than a knuckle lets
  * them, up to 90 degrees to either side.
+ *
+ * Or the links hang together like the links of a chain, as the body of many printed flexi animals does: a loop through a
+ * loop. The link before the cut reaches across it with a round tongue, a ball halfway up on a neck, with a tunnel across
+ * the body through it; the link after the cut reaches back beside the tongue with two arms, joined by a round crossbar
+ * through the tunnel. The tongue turns about the upright inside the arms and the crossbar in the tunnel, which is widened
+ * for that, so the links swing to the sides; and the tongue turns about the crossbar, so they bend up and down too. The
+ * cut beside the joint is a cone about the axis on either side, and what of the joint lies outside the cones stays in a
+ * ball round it, so the links turn as far as the swing in any direction, both ways at once too. The tunnel's roof is a
+ * 45 degree point, the arms end behind the crossbar in a diamond, and the crossbar bridges between the arms, so it prints
+ * without support.
+ *
+ * Or the links hang on rings, as the links of a real chain do: the bodies' ends stay a gap apart, and across it the link
+ * before the cut reaches with a flat round U lying halfway up, the link after it with an upright round U standing on the
+ * plate, hooked through each other with play all round. They swing, bend and twist loosely; the flat rings need support
+ * when printed.
  */
 
 /** The axis of the scene the links follow: x, or z (the depth, shown as Y). */
 export type FlexiAxis = "x" | "z";
 
-/** Which way the links move: to the sides on a knuckle or a pin, in the plate's plane, or up and down, folding about the cut. */
-export type FlexiBend = "side" | "fold" | "pin";
+/** Which way the links move: to the sides on a knuckle or a pin, in the plate's plane; up and down, folding about the cut; or both, hanging together like a chain or on rings. */
+export type FlexiBend = "side" | "fold" | "pin" | "chain" | "rings";
 
 /**
  * How many joints (left out: as many as the body's length and width suggest), the clearance and the swing to either side,
@@ -43,6 +58,9 @@ export type FlexiBend = "side" | "fold" | "pin";
  * first joint lies from the body's start and the last from its end along the axis, in mm (left out: the links are as long
  * as one another). With `bend` "fold" the swing is how far the links fold up and down, and the hinge takes its size from
  * the body's height. With `bend` "pin" the size is the eye's diameter (left out: the largest that fits, up to 10 mm).
+ * With `bend` "chain" the swing is how far the links turn to the sides and up and down, and the size is the tongue's
+ * diameter (left out: the largest that fits, up to 9 mm). With `bend` "rings" the size is the rings' outer diameter
+ * (left out: as large as the body's height and width allow).
  */
 export type FlexiOptions = {
   axis?: FlexiAxis;
@@ -94,12 +112,14 @@ function clamp(value: number, min: number, max: number) {
 
 /** The largest swing (or fold) a way of bending allows, in degrees. */
 export function flexiMaxSwing(bend?: FlexiBend) {
-  return bend === "fold" ? MAX_FLEXI_FOLD : bend === "pin" ? MAX_FLEXI_PIN_SWING : MAX_FLEXI_SWING;
+  if (bend === "rings") return MAX_FLEXI_RINGS_SWING;
+  return bend === "fold" ? MAX_FLEXI_FOLD : bend === "pin" ? MAX_FLEXI_PIN_SWING : bend === "chain" ? MAX_FLEXI_CHAIN_SWING : MAX_FLEXI_SWING;
 }
 
 /** The swing (or fold) a way of bending starts with, in degrees. */
 export function flexiDefaultSwing(bend?: FlexiBend) {
-  return bend === "fold" ? DEFAULT_FLEXI_FOLD : bend === "pin" ? DEFAULT_FLEXI_PIN_SWING : FLEXI_DEFAULTS.swing;
+  if (bend === "rings") return DEFAULT_FLEXI_RINGS_SWING;
+  return bend === "fold" ? DEFAULT_FLEXI_FOLD : bend === "pin" ? DEFAULT_FLEXI_PIN_SWING : bend === "chain" ? DEFAULT_FLEXI_CHAIN_SWING : FLEXI_DEFAULTS.swing;
 }
 
 /** The options with a missing, mistyped or out-of-range value replaced by the nearest allowed one. */
@@ -116,6 +136,12 @@ export function normalizeFlexiOptions(value?: Partial<Record<keyof FlexiOptions,
   } else if (bend === "pin") {
     result.bend = "pin";
     result.swing = DEFAULT_FLEXI_PIN_SWING;
+  } else if (bend === "chain") {
+    result.bend = "chain";
+    result.swing = DEFAULT_FLEXI_CHAIN_SWING;
+  } else if (bend === "rings") {
+    result.bend = "rings";
+    result.swing = DEFAULT_FLEXI_RINGS_SWING;
   }
   const joints = finiteNumber(value?.joints);
   if (joints !== null && joints >= 1) result.joints = clamp(Math.round(joints), 1, MAX_FLEXI_JOINTS);
@@ -771,7 +797,409 @@ export function automaticPinJoints(length: number, width: number, clearance = FL
   return clamp(Math.floor(length / spacing) - 1, 1, 15);
 }
 
-export type FlexiResult = { links: ManifoldSolid[]; plans: FlexiJointPlan[]; folds: FlexiFoldPlan[]; pins: FlexiPinPlan[] } | { error: FlexiError };
+/** One chain-link joint (a crossbar through a tongue) as it is built. */
+export type FlexiChainPlan = {
+  /** Where along the axis (u) and to the side (v) the joint lies, from where to where the body reaches there, and the crossbar's height (w, flexiChainAxisHeight). */
+  u: number;
+  v: number;
+  bottom: number;
+  top: number;
+  w: number;
+  /** The tongue's radius, the crossbar's radius, each arm's width, how far the arms reach behind the crossbar, and half the neck's width. */
+  tongue: number;
+  bar: number;
+  arm: number;
+  back: number;
+  neck: number;
+  /** The ball round the joint that holds what of the arms and the crossbar lies outside the V of the cut; and how far the link before the cut keeps away. */
+  reach: number;
+  ring: number;
+  /** How far the links turn to the sides and up and down (radians). */
+  swing: number;
+};
+
+/** How far chain links turn at most, and by default, in degrees: to the sides and up and down alike. */
+export const MAX_FLEXI_CHAIN_SWING = 45;
+export const DEFAULT_FLEXI_CHAIN_SWING = 30;
+/** The tongue's radius when none is asked for, and the smallest it may be, in mm. */
+const AUTO_CHAIN_TONGUE = 4.5;
+const MIN_CHAIN_TONGUE = 3;
+/** The crossbar's radius at least and at most, in mm. */
+const MIN_CHAIN_BAR = 1;
+const MAX_CHAIN_BAR = 2.5;
+/** The tongue's wall above and below its tunnel, and the arm's behind the crossbar, in mm. */
+const CHAIN_WALL = 1;
+/** An arm's width at least and at most, in mm (two fifths of the tongue's radius between). */
+const MIN_CHAIN_ARM = 1.6;
+const MAX_CHAIN_ARM = 3;
+/** Half the neck's width at least, in mm. */
+const MIN_CHAIN_NECK = 1;
+
+/**
+ * How high above the body's foot a chain-link joint's middle lies, the tongue `tongue` wide in a body `height` high:
+ * halfway up, or lower, where the tongue's ball meets the plate with its side at 45 degrees, so it stands on a flat foot
+ * and prints without support.
+ */
+export function flexiChainAxisHeight(tongue: number, height: number) {
+  return Math.min(height / 2, tongue * Math.SQRT1_2);
+}
+
+/**
+ * The crossbar's radius in a tongue `tongue` wide in a body `height` high: three tenths of the tongue, as thick as still
+ * leaves the tongue a wall below its tunnel and above its roof, a 45 degree point so it prints without support. Null when none fits.
+ */
+export function flexiChainBar(tongue: number, height: number, clearance: number) {
+  const below = flexiChainAxisHeight(tongue, height);
+  const above = Math.min(tongue, height - below);
+  const bar = Math.min(0.3 * tongue, MAX_CHAIN_BAR, (above - CHAIN_WALL) / Math.SQRT2 - clearance, below - CHAIN_WALL - clearance);
+  return bar >= MIN_CHAIN_BAR - 1e-9 ? bar : null;
+}
+
+/** The lowest body a chain-link joint fits in, in mm: the thinnest crossbar's tunnel with its pointed roof and a wall above and below. */
+export function flexiChainMinimumHeight(clearance: number) {
+  return 2 * ((MIN_CHAIN_BAR + clearance) * Math.SQRT2 + CHAIN_WALL);
+}
+
+/** An arm's width beside a tongue `tongue` wide. */
+function chainArm(tongue: number) {
+  return clamp(0.4 * tongue, MIN_CHAIN_ARM, MAX_CHAIN_ARM);
+}
+
+/** The largest tongue radius whose arms, outside the clearance round it, still lie in `halfWidth` to either side of the axis. */
+export function flexiChainTongueForHalfWidth(halfWidth: number, clearance: number) {
+  const room = halfWidth - 0.3 - clearance;
+  const tongue = room / 1.4;
+  if (0.4 * tongue < MIN_CHAIN_ARM) return room - MIN_CHAIN_ARM;
+  if (0.4 * tongue > MAX_CHAIN_ARM) return room - MAX_CHAIN_ARM;
+  return tongue;
+}
+
+/**
+ * The rest of a chain-link joint's measures: the arms, the neck - half as wide as the tongue, and narrow enough that the
+ * arms' inner corners, turned by the swing, keep the clearance from it - and the ball round the joint the arms' ends and
+ * the crossbar turn in, reaching out to where the V of the cut takes over halfway up. The swing is made smaller when the
+ * neck would be too thin for it; null when even the smallest swing leaves none.
+ */
+export function flexiChainMeasures(tongue: number, bar: number, clearance: number, swingDegrees: number) {
+  const arm = chainArm(tongue);
+  // Behind the crossbar an arm is a diamond round it (45 degree faces, no support), leaving half a millimetre beside it.
+  const back = Math.max(bar + CHAIN_WALL, (bar + 0.5) * Math.SQRT2);
+  const inner = tongue + clearance;
+  const outer = inner + arm;
+  const neckFor = (swing: number) => Math.min(0.5 * tongue, inner * Math.cos(swing) - back * Math.sin(swing) - clearance);
+  let degrees = swingDegrees;
+  while (degrees > MIN_FLEXI_SWING && neckFor((degrees * Math.PI) / 180) < MIN_CHAIN_NECK) degrees -= 1;
+  const swing = (degrees * Math.PI) / 180;
+  const neck = neckFor(swing);
+  if (neck < MIN_CHAIN_NECK - 1e-9) return null;
+  const shift = clearance / 2 / Math.sin(Math.PI / 2 - swing / 2);
+  const lean = Math.tan(swing / 2);
+  const reach = Math.max(Math.hypot(back, outer), Math.hypot(shift + outer * lean, outer)) + 0.2;
+  return { arm, back, neck, swing, reach, ring: reach + clearance };
+}
+
+/** How far apart two chain-link joints must be: as for a knuckle in the plate's plane, and as for a fold seen from the side. */
+function flexiChainSpacing(previous: FlexiChainPlan, next: FlexiChainPlan, clearance: number) {
+  const lean = Math.max(previous.top - previous.bottom, next.top - next.bottom) * Math.tan(Math.max(previous.swing, next.swing) / 2);
+  return Math.max(flexiMinimumSpacing(previous, next, clearance), previous.ring + next.ring + 2 * clearance + 0.5 + lean);
+}
+
+/**
+ * The chain-link joints for a body in the joint frame, each sized to the body's cross-section at its cut: the tongue as
+ * wide as the body leaves room for its arms round it, from the body's foot to its top; or why they do not fit.
+ */
+function planChains(runtime: ManifoldToplevel, body: ManifoldSolid, positions: readonly number[], options: FlexiOptions, created: { delete?: () => void }[]): FlexiChainPlan[] | FlexiError {
+  const alongUp = body.transform(ALONG_UP);
+  created.push(alongUp);
+  const plans: FlexiChainPlan[] = [];
+  for (const [index, u] of positions.entries()) {
+    const site = jointSite(runtime, alongUp, u, created);
+    if (!site) return { code: "tooThin", joint: index + 1, value: 0 };
+    const height = site.top - site.bottom;
+    if (height < flexiChainMinimumHeight(options.clearance) - 1e-9) return { code: "tooFlat", joint: index + 1, value: height };
+    const asked = options.size !== undefined ? Math.max(MIN_CHAIN_TONGUE, options.size / 2) : AUTO_CHAIN_TONGUE;
+    let tongue = Math.min(asked, MAX_KNUCKLE, flexiChainTongueForHalfWidth(site.halfWidth, options.clearance));
+    let plan: FlexiChainPlan | null = null;
+    while (tongue >= MIN_CHAIN_TONGUE) {
+      const bar = flexiChainBar(tongue, height, options.clearance);
+      const measures = bar === null ? null : flexiChainMeasures(tongue, bar, options.clearance, options.swing);
+      // The tongue and the arms are cut from the body, so it must be there all round them, from its foot to its top.
+      const outer = tongue + options.clearance + chainArm(tongue);
+      const disc = runtime.CrossSection.circle(outer, 48);
+      const probe = disc.extrude(height - 0.4).translate([u, site.v, site.bottom + 0.2]);
+      const inside = body.intersect(probe);
+      created.push(disc, probe, inside);
+      if (bar !== null && measures && inside.volume() >= 0.97 * probe.volume()) {
+        plan = { u, v: site.v, bottom: site.bottom, top: site.top, w: site.bottom + flexiChainAxisHeight(tongue, height), tongue, bar, ...measures };
+        break;
+      }
+      tongue *= 0.85;
+    }
+    if (!plan) return { code: "tooThin", joint: index + 1, value: 2 * site.halfWidth };
+    const previous = plans[plans.length - 1];
+    if (previous && plan.u - previous.u < flexiChainSpacing(previous, plan, options.clearance)) {
+      return { code: "tooClose", joint: index + 1, value: flexiChainSpacing(previous, plan, options.clearance) };
+    }
+    plans.push(plan);
+  }
+  return plans;
+}
+
+/**
+ * The two sides of a chain-link joint. The link before the cut (A) has its cone beyond the ball the arms turn in, an upright round tongue reaching across the cut on a neck, and through
+ * the tongue a tunnel across the body for the crossbar, wide enough for it turned by the swing. The link after the cut (B)
+ * has its side of the V beyond the clearance round the tongue, two arms reaching back beside the tongue, and the crossbar
+ * between them through the tunnel. What of each lies outside its cone lies in a ball round the joint that the other keeps
+ * clear of, so they never meet turned by up to the swing about any line across the joint.
+ */
+function chainSides(runtime: ManifoldToplevel, plan: FlexiChainPlan, clearance: number, low: number, high: number, far: number, created: { delete?: () => void }[]) {
+  const track = <T extends { delete?: () => void }>(value: T) => {
+    created.push(value);
+    return value;
+  };
+  const union = (parts: ManifoldSolid[]) => track(runtime.Manifold.union(parts));
+  const half = Math.PI / 2 - plan.swing / 2;
+  const shift = clearance / 2 / Math.sin(half);
+  /** A section of the side view (u, w) stood across the body from v0 to v1. */
+  const across = (polygon: [number, number][], v0: number, v1: number) => {
+    const section = track(runtime.CrossSection.ofPolygons([polygon]));
+    return track(track(section.extrude(v1 - v0)).transform(SIDE_VIEW).translate([0, v1, 0]));
+  };
+  /** An upright round column about the joint, `radius` wide. */
+  const column = (radius: number) => {
+    const circle = track(runtime.CrossSection.circle(radius, clamp(Math.ceil((2 * Math.PI * radius) / 0.4), 32, 128)));
+    return track(circle.extrude(high - low).translate([plan.u, plan.v, low]));
+  };
+  /** A round rod across the body about the crossbar's axis, `radius` wide, from v0 to v1. */
+  const rod = (radius: number, v0: number, v1: number) => {
+    const segments = clamp(Math.ceil((2 * Math.PI * radius) / 0.4), 32, 128);
+    return track(track(runtime.Manifold.cylinder(v1 - v0, radius, radius, segments)).transform(SIDE_VIEW).translate([plan.u, v1, plan.w]));
+  };
+  /** A ball round the joint, `radius` wide. */
+  const sphere = (radius: number) => track(runtime.Manifold.sphere(radius, clamp(Math.ceil((2 * Math.PI * radius) / 0.4), 32, 128)).translate([plan.u, plan.v, plan.w]));
+  const inner = plan.tongue + clearance;
+  const outer = inner + plan.arm;
+
+  // Each link's side of the cut is a cone about the axis, open by the swing to the cut: turned by up to the swing about
+  // any line across the joint - to the side, up or down, or both at once - the two never meet.
+  const cone = (direction: 1 | -1) => {
+    const solid = track(runtime.Manifold.cylinder(far, 0, far / Math.tan(plan.swing / 2), 128));
+    return track(track(solid.rotate([0, direction * 90, 0])).translate([plan.u + direction * shift, plan.v, plan.w]));
+  };
+
+  // A: its V beyond the space the arms turn in, the tongue on its neck, and the tunnel through both. What of the tongue
+  // and the neck lies outside the V is a ball round the joint, which stays in itself however the links turn - to the
+  // sides, up and down, or both at once.
+  const wedgeA = cone(-1);
+  const ball = sphere(plan.tongue);
+  const keptA = union([ball, wedgeA]);
+  const tongue = union([ball, track(column(plan.tongue).intersect(wedgeA))]);
+  const strip = prism(runtime, [[plan.u - plan.ring - 1, plan.v - plan.neck], [plan.u, plan.v - plan.neck], [plan.u, plan.v + plan.neck], [plan.u - plan.ring - 1, plan.v + plan.neck]], low, high, created);
+  const neck = track(strip.intersect(keptA));
+  const clearA = sphere(plan.reach + clearance);
+  const outerA = track(wedgeA.subtract(clearA));
+  // The tunnel: a round hole with a pointed roof, turned about the upright through the joint as far as the swing either way.
+  const radius = plan.bar + clearance;
+  const steps = Math.max(8, Math.ceil(radius * 8));
+  const drop: [number, number][] = [[0, radius * Math.SQRT2]];
+  for (let step = 0; step <= steps; step += 1) {
+    const angle = (3 * Math.PI) / 4 + (step * (3 * Math.PI)) / 2 / steps;
+    drop.push([radius * Math.cos(angle), radius * Math.sin(angle)]);
+  }
+  const length = outer + 1;
+  const bore = across(drop, -length, length);
+  const degrees = (plan.swing * 180) / Math.PI;
+  const turns = Math.max(2, Math.ceil((2 * degrees) / 5));
+  const bores = Array.from({ length: turns + 1 }, (_, index) => track(bore.rotate([0, 0, -degrees + (2 * degrees * index) / turns])));
+  const pieces = bores.slice(1).map((next, index) => track(runtime.Manifold.hull([bores[index], next])));
+  const tunnel = track(union(pieces).translate([plan.u, plan.v, plan.w]));
+  const a = track(union([outerA, tongue, neck]).subtract(tunnel));
+
+  // B: its V beyond the clearance round the tongue, the arms beside the tongue and the crossbar between them.
+  const clearB = union([column(inner), rod(inner, plan.v - inner, plan.v + inner)]);
+  const wedgeB = cone(1);
+  const outerB = track(wedgeB.subtract(clearB));
+  const armPolygon = (from: number, to: number): [number, number][] => [[plan.u - plan.back, from], [plan.u + far, from], [plan.u + far, to], [plan.u - plan.back, to]];
+  const armBlocks = union([prism(runtime, armPolygon(plan.v - outer, plan.v - inner), low, high, created), prism(runtime, armPolygon(plan.v + inner, plan.v + outer), low, high, created)]);
+  // What of the arms lies outside the V stays in the ball the other link keeps clear of, also when the links turn to the
+  // side and up or down at once; behind the crossbar that is only a diamond round it.
+  const keptBall = union([wedgeB, sphere(plan.reach)]);
+  const diamond: [number, number][] = [[plan.u + plan.back, plan.w], [plan.u, plan.w + plan.back], [plan.u - plan.back, plan.w], [plan.u, plan.w - plan.back]];
+  const ahead = prism(runtime, [[plan.u, plan.v - far], [plan.u + far, plan.v - far], [plan.u + far, plan.v + far], [plan.u, plan.v + far]], low, high, created);
+  const keptBack = union([ahead, across(diamond, plan.v - outer - 1, plan.v + outer + 1)]);
+  const arms = track(track(armBlocks.intersect(keptBall)).intersect(keptBack));
+  const bar = rod(plan.bar, plan.v - outer, plan.v + outer);
+  const b = union([outerB, arms, bar]);
+  return { a, b };
+}
+
+/**
+ * How many chain-link joints a body `length` long and `width` wide gets when none are asked for: as many as leave links
+ * long enough for the spacing two joints of the automatic size need, in a body about as high as the tongue is wide.
+ */
+export function automaticChainJoints(length: number, width: number, clearance = FLEXI_DEFAULTS.clearance, swing = DEFAULT_FLEXI_CHAIN_SWING) {
+  const tongue = clamp(flexiChainTongueForHalfWidth(width / 2, clearance), MIN_CHAIN_TONGUE, AUTO_CHAIN_TONGUE);
+  const height = 2 * tongue;
+  const bar = flexiChainBar(tongue, height, clearance) ?? MIN_CHAIN_BAR;
+  const measures = flexiChainMeasures(tongue, bar, clearance, swing);
+  const ring = measures?.ring ?? tongue + 4;
+  const lean = Math.tan((swing * Math.PI) / 360);
+  const spacing = 2 * ring + 2 * clearance + 0.5 + Math.max(2 * ring, height) * lean;
+  return clamp(Math.floor(length / spacing) - 1, 1, 15);
+}
+
+/** One pair of ring links as it is built. */
+export type FlexiRingPlan = {
+  /** Where along the axis (u) and to the side (v) the cut lies, from where to where the body reaches there, and the rings' middle height (w). */
+  u: number;
+  v: number;
+  bottom: number;
+  top: number;
+  w: number;
+  /** The rings' outer diameter, the tube's radius, and the radius of the tube's middle line round the bend. */
+  size: number;
+  tube: number;
+  radius: number;
+  /** How far apart the two bodies' ends are on the axis, and how far a ring's legs reach into its body beyond the cut's cone. */
+  gap: number;
+  embed: number;
+  /** How far the bodies turn before they meet (radians). */
+  swing: number;
+};
+
+/** How far ring links turn at most, and by default, in degrees. */
+export const MAX_FLEXI_RINGS_SWING = 45;
+export const DEFAULT_FLEXI_RINGS_SWING = 30;
+/** The rings' outer diameter at least, in mm, and the tube's thickness as a share of it, at least and at most in mm. */
+const MIN_RING_SIZE = 8;
+const RING_TUBE_SHARE = 1 / 8;
+const MIN_RING_TUBE = 1;
+const MAX_RING_TUBE = 4;
+
+/**
+ * The measures of a pair of rings `size` across: the tube's radius (an eighth of the size), the radius of its middle
+ * line, and how far apart the bodies' ends stay. The rings' bends lie a radius apart, each reaching to the middle of the
+ * other, so they hang loosely, with as much play as the tube is thick; the bodies' ends keep the clearance from the
+ * other ring's tip. Null when the rings would be too small.
+ */
+export function flexiRingMeasures(size: number, clearance: number, swingDegrees: number) {
+  if (size < MIN_RING_SIZE - 1e-9) return null;
+  const tube = clamp(size * RING_TUBE_SHARE, MIN_RING_TUBE, MAX_RING_TUBE);
+  const radius = size / 2 - tube;
+  const gap = radius + 2 * tube + 2 * clearance;
+  const swing = (clamp(swingDegrees, MIN_FLEXI_SWING, MAX_FLEXI_RINGS_SWING) * Math.PI) / 180;
+  // The legs reach past where the cut's cone leaves the body's end at their distance from the axis, and two tubes further.
+  const embed = (radius + tube) * Math.tan(swing / 2) + 2 * tube;
+  return { tube, radius, gap, embed, swing };
+}
+
+/** How far apart two pairs of rings must be: each one's gap and the legs of both reaching into the link between them. */
+function flexiRingSpacing(previous: FlexiRingPlan, next: FlexiRingPlan) {
+  return previous.gap / 2 + next.gap / 2 + previous.embed + next.embed + 1;
+}
+
+/**
+ * The ring pairs for a body in the joint frame: the rings as large as the body's height and its width at the cut allow
+ * (or as asked), checked that the legs of both reach into the body; or why they do not fit.
+ */
+function planRings(runtime: ManifoldToplevel, body: ManifoldSolid, positions: readonly number[], options: FlexiOptions, created: { delete?: () => void }[]): FlexiRingPlan[] | FlexiError {
+  const alongUp = body.transform(ALONG_UP);
+  created.push(alongUp);
+  const plans: FlexiRingPlan[] = [];
+  for (const [index, u] of positions.entries()) {
+    const site = jointSite(runtime, alongUp, u, created);
+    if (!site) return { code: "tooThin", joint: index + 1, value: 0 };
+    const height = site.top - site.bottom;
+    if (height < MIN_RING_SIZE) return { code: "tooFlat", joint: index + 1, value: height };
+    if (2 * site.halfWidth - 0.6 < MIN_RING_SIZE) return { code: "tooThin", joint: index + 1, value: 2 * site.halfWidth };
+    let size = Math.min(options.size ?? Infinity, height, 2 * site.halfWidth - 0.6);
+    let plan: FlexiRingPlan | null = null;
+    while (size >= MIN_RING_SIZE - 1e-9) {
+      const measures = flexiRingMeasures(size, options.clearance, options.swing);
+      if (!measures) break;
+      const w = site.bottom + size / 2;
+      // Where each leg goes into its body, the body must be there round it.
+      const reach = measures.gap / 2 + measures.embed - measures.tube;
+      const ends: [number, number, number][] = [
+        [u - reach, site.v - measures.radius, w],
+        [u - reach, site.v + measures.radius, w],
+        [u + reach, site.v, w - measures.radius],
+        [u + reach, site.v, w + measures.radius],
+      ];
+      const fits = ends.every((point) => {
+        const probe = runtime.Manifold.sphere(measures.tube, 16).translate(point);
+        const inside = body.intersect(probe);
+        created.push(probe, inside);
+        return inside.volume() >= 0.9 * probe.volume();
+      });
+      if (fits) {
+        plan = { u, v: site.v, bottom: site.bottom, top: site.top, w, size, ...measures };
+        break;
+      }
+      size *= 0.85;
+    }
+    if (!plan) return { code: "tooThin", joint: index + 1, value: 2 * site.halfWidth };
+    const previous = plans[plans.length - 1];
+    if (previous && plan.u - previous.u < flexiRingSpacing(previous, plan)) {
+      return { code: "tooClose", joint: index + 1, value: flexiRingSpacing(previous, plan) };
+    }
+    plans.push(plan);
+  }
+  return plans;
+}
+
+/**
+ * The two sides of a pair of ring links: each body's side is a cone about the axis, open by the swing, its end a gap
+ * away from the other's; the link before the cut (A) gets a flat round U lying halfway up the rings, its bend reaching
+ * across the gap, and the link after it (B) an upright round U standing on the plate, its bend reaching back through
+ * A's. Each U's legs run straight back into its own body. The rings come as solids of their own, added to the links.
+ */
+function ringSides(runtime: ManifoldToplevel, plan: FlexiRingPlan, far: number, created: { delete?: () => void }[]) {
+  const track = <T extends { delete?: () => void }>(value: T) => {
+    created.push(value);
+    return value;
+  };
+  const cone = (direction: 1 | -1) => {
+    const solid = track(runtime.Manifold.cylinder(far, 0, far / Math.tan(plan.swing / 2), 128));
+    return track(track(solid.rotate([0, direction * 90, 0])).translate([plan.u + (direction * plan.gap) / 2, plan.v, plan.w]));
+  };
+  const tubeSegments = clamp(Math.ceil((2 * Math.PI * plan.tube) / 0.4), 16, 48);
+  const bendSegments = clamp(Math.ceil((2 * Math.PI * plan.radius) / 0.5), 32, 128);
+  /** A half ring in the x y plane, its bend towards +x, about the origin. */
+  const bend = () => {
+    const circle = track(runtime.CrossSection.circle(plan.tube, tubeSegments).translate([plan.radius, 0]));
+    return track(track(circle.revolve(bendSegments, 180)).rotate([0, 0, -90]));
+  };
+  /** A straight tube along the axis from u0 to u1 through (v, w). */
+  const leg = (u0: number, u1: number, v: number, w: number) => {
+    const solid = track(runtime.Manifold.cylinder(u1 - u0, plan.tube, plan.tube, tubeSegments));
+    return track(track(solid.rotate([0, 90, 0])).translate([u0, v, w]));
+  };
+  const centreA = plan.u - plan.radius / 2;
+  const centreB = plan.u + plan.radius / 2;
+  const reach = plan.gap / 2 + plan.embed;
+
+  const flat = track(bend().translate([centreA, plan.v, plan.w]));
+  const ringA = track(runtime.Manifold.union([flat, leg(plan.u - reach, centreA + 0.01, plan.v - plan.radius, plan.w), leg(plan.u - reach, centreA + 0.01, plan.v + plan.radius, plan.w)]));
+
+  const upright = track(track(track(bend().rotate([0, 0, 180])).rotate([90, 0, 0])).translate([centreB, plan.v, plan.w]));
+  const ringB = track(runtime.Manifold.union([upright, leg(centreB - 0.01, plan.u + reach, plan.v, plan.w - plan.radius), leg(centreB - 0.01, plan.u + reach, plan.v, plan.w + plan.radius)]));
+
+  return { a: cone(-1), b: cone(1), addA: ringA, addB: ringB };
+}
+
+/**
+ * How many ring pairs a body `length` long gets when none are asked for, the rings as large as `size` (the body's height,
+ * or its width if that is less) allows.
+ */
+export function automaticRingJoints(length: number, size: number, clearance = FLEXI_DEFAULTS.clearance, swing = DEFAULT_FLEXI_RINGS_SWING) {
+  const measures = flexiRingMeasures(Math.max(MIN_RING_SIZE, size), clearance, swing);
+  if (!measures) return 1;
+  const spacing = measures.gap + 2 * measures.embed + 1 + 2 * measures.tube;
+  return clamp(Math.floor(length / spacing) - 1, 1, 15);
+}
+
+export type FlexiResult = { links: ManifoldSolid[]; plans: FlexiJointPlan[]; folds: FlexiFoldPlan[]; pins: FlexiPinPlan[]; chains: FlexiChainPlan[]; rings: FlexiRingPlan[] } | { error: FlexiError };
 
 /**
  * How many joints a body `length` long and `width` wide gets when none are asked for: as many as leave links long enough
@@ -818,24 +1246,49 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
     const far = 4 * Math.hypot(length, width, high - low) + 20;
     const fold = options.bend === "fold";
     const pin = options.bend === "pin";
-    let count = options.joints ?? (fold ? automaticFoldJoints(length) : pin ? automaticPinJoints(length, width, options.clearance, options.swing) : automaticFlexiJoints(length, width, options.clearance, options.swing));
-    let plans: FlexiJointPlan[] | FlexiFoldPlan[] | FlexiPinPlan[] | FlexiError;
+    const chain = options.bend === "chain";
+    const rings = options.bend === "rings";
+    let count =
+      options.joints ??
+      (fold
+        ? automaticFoldJoints(length)
+        : pin
+          ? automaticPinJoints(length, width, options.clearance, options.swing)
+          : chain
+            ? automaticChainJoints(length, width, options.clearance, options.swing)
+            : rings
+              ? automaticRingJoints(length, Math.min(width, high - low - 2), options.clearance, options.swing)
+              : automaticFlexiJoints(length, width, options.clearance, options.swing));
+    let plans: FlexiJointPlan[] | FlexiFoldPlan[] | FlexiPinPlan[] | FlexiChainPlan[] | FlexiRingPlan[] | FlexiError;
     for (;;) {
       const positions = flexiJointPositions(bounds.min[0], bounds.max[0], count, options.start, options.end);
       if (positions.some((u) => u <= bounds.min[0] + 1 || u >= bounds.max[0] - 1) || positions.some((u, index) => index > 0 && u <= positions[index - 1])) {
         return { error: { code: "tooShort" } };
       }
-      plans = fold ? planFolds(runtime, local, positions, options, created) : pin ? planPins(runtime, local, positions, options, created) : planJoints(runtime, local, positions, options, created);
+      plans = fold
+        ? planFolds(runtime, local, positions, options, created)
+        : pin
+          ? planPins(runtime, local, positions, options, created)
+          : chain
+            ? planChains(runtime, local, positions, options, created)
+            : rings
+              ? planRings(runtime, local, positions, options, created)
+              : planJoints(runtime, local, positions, options, created);
       if (!("code" in plans) || plans.code !== "tooClose" || options.joints !== undefined || count <= 1) break;
       count -= 1;
     }
     if ("code" in plans) return { error: plans };
 
-    const sides = fold
+    // Each joint's two sides: the regions of the links before and after it, and for ring links the rings added to them.
+    const sides: { a: ManifoldSolid; b: ManifoldSolid; addA?: ManifoldSolid; addB?: ManifoldSolid }[] = fold
       ? (plans as FlexiFoldPlan[]).map((plan) => foldSides(runtime, plan, options.clearance, low, high, far, created))
       : pin
         ? (plans as FlexiPinPlan[]).map((plan) => pinSides(runtime, plan, options.clearance, low, high, far, created))
-        : (plans as FlexiJointPlan[]).map((plan) => jointSides(runtime, plan, options.clearance, low, high, far, created));
+        : chain
+          ? (plans as FlexiChainPlan[]).map((plan) => chainSides(runtime, plan, options.clearance, low, high, far, created))
+          : rings
+            ? (plans as FlexiRingPlan[]).map((plan) => ringSides(runtime, plan, far, created))
+            : (plans as FlexiJointPlan[]).map((plan) => jointSides(runtime, plan, options.clearance, low, high, far, created));
     for (let index = 0; index <= plans.length; index += 1) {
       const before = index > 0 ? sides[index - 1].b : null;
       const after = index < plans.length ? sides[index].a : null;
@@ -844,15 +1297,22 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
         region = before.intersect(after);
         created.push(region);
       }
-      const link = local.intersect(region as ManifoldSolid);
+      const cut = local.intersect(region as ManifoldSolid);
+      created.push(cut);
+      if (cut.status() !== "NoError" || cut.volume() <= 1e-3) return { error: { code: "empty", joint: index + 1 } };
+      const added = [index > 0 ? sides[index - 1].addB : undefined, index < plans.length ? sides[index].addA : undefined].filter((part): part is ManifoldSolid => Boolean(part));
+      const link = added.length ? runtime.Manifold.union([cut, ...added]) : cut;
       created.push(link);
-      if (link.status() !== "NoError" || link.volume() <= 1e-3) return { error: { code: "empty", joint: index + 1 } };
+      if (link.status() !== "NoError") return { error: { code: "empty", joint: index + 1 } };
       links.push(link.transform(toWorld(frame)));
     }
     handedOver = true;
-    if (fold) return { links, plans: [], folds: plans as FlexiFoldPlan[], pins: [] };
-    if (pin) return { links, plans: [], folds: [], pins: plans as FlexiPinPlan[] };
-    return { links, plans: plans as FlexiJointPlan[], folds: [], pins: [] };
+    const none = { plans: [], folds: [], pins: [], chains: [], rings: [] };
+    if (fold) return { ...none, links, folds: plans as FlexiFoldPlan[] };
+    if (pin) return { ...none, links, pins: plans as FlexiPinPlan[] };
+    if (chain) return { ...none, links, chains: plans as FlexiChainPlan[] };
+    if (rings) return { ...none, links, rings: plans as FlexiRingPlan[] };
+    return { ...none, links, plans: plans as FlexiJointPlan[] };
   } catch (error) {
     return { error: { code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") } };
   } finally {
@@ -940,10 +1400,10 @@ export async function articulateShapes(targets: readonly WorkplaneShape[], given
       if (!shape) return { links: null, error: flexiErrorMessage({ code: "empty", joint: index + 1 }) };
       links.push(canonicalizeShape({ ...shape, hidden: false }));
     }
-    const swing = Math.min(...[...result.plans, ...result.folds, ...result.pins].map((plan) => (plan.swing * 180) / Math.PI));
+    const swing = Math.min(...[...result.plans, ...result.folds, ...result.pins, ...result.chains, ...result.rings].map((plan) => (plan.swing * 180) / Math.PI));
     const box = body.boundingBox();
     const axis = given.axis ?? (box.max[0] - box.min[0] >= box.max[2] - box.min[2] ? "x" : "z");
-    return { links, joints: result.plans.length + result.folds.length + result.pins.length, swing: Math.round(swing), axis, bend: given.bend ?? "side" };
+    return { links, joints: result.plans.length + result.folds.length + result.pins.length + result.chains.length + result.rings.length, swing: Math.round(swing), axis, bend: given.bend ?? "side" };
   } catch (error) {
     return { links: null, error: flexiErrorMessage({ code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") }) };
   } finally {
