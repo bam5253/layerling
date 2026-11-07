@@ -37,6 +37,7 @@ export function collectReferencedAssetIds(shapes: readonly WorkplaneShape[]): Se
     if (shape.importedMesh?.assetId) ids.add(shape.importedMesh.assetId);
     shape.groupedShapes?.forEach(visit);
     shape.edgeTreatmentHistory?.forEach((entry) => visit(entry.before));
+    shape.flexiSource?.before.forEach(visit);
   };
   shapes.forEach(visit);
   return ids;
@@ -85,6 +86,7 @@ export function withoutLinksOutside(shapes: WorkplaneShape[]): WorkplaneShape[] 
     if (!shape.id.includes("-bore-")) bases.add(localIdBase(shape.id));
     shape.groupedShapes?.forEach(collect);
     shape.edgeTreatmentHistory?.forEach((entry) => collect(entry.before));
+    shape.flexiSource?.before.forEach(collect);
   };
   shapes.forEach(collect);
   const cleaned = (shape: WorkplaneShape): WorkplaneShape => {
@@ -92,6 +94,7 @@ export function withoutLinksOutside(shapes: WorkplaneShape[]): WorkplaneShape[] 
       ...shape,
       ...(shape.groupedShapes ? { groupedShapes: shape.groupedShapes.map(cleaned) } : {}),
       ...(shape.edgeTreatmentHistory ? { edgeTreatmentHistory: shape.edgeTreatmentHistory.map((entry) => ({ ...entry, before: cleaned(entry.before) })) } : {}),
+      ...(shape.flexiSource ? { flexiSource: { ...shape.flexiSource, before: shape.flexiSource.before.map(cleaned) } } : {}),
     };
     if (next.moldOf && !present.has(next.moldOf.master)) delete next.moldOf;
     if (next.lidFor && !present.has(next.lidFor.body)) delete next.lidFor;

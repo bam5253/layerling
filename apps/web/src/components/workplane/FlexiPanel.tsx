@@ -4,7 +4,7 @@ import { GuideHelpLink } from "@/components/GuideHelpLink";
 import { MovableToolPanel } from "@/components/workplane/MovableToolPanel";
 import { Check, LoaderCircle, Plus, Trash2, X } from "lucide-react";
 import { EdgeModifierSlider } from "@/components/workplane/EdgeModifierPanel";
-import { flexiMaxSwing, MAX_FLEXI_CLEARANCE, MAX_FLEXI_JOINTS, MIN_FLEXI_CLEARANCE, MIN_FLEXI_SWING, type FlexiBend, type FlexiCut } from "@/lib/flexiJoints";
+import { flexiMaxSwing, flexiNeeds, flexiSizeRange, MAX_FLEXI_CLEARANCE, MAX_FLEXI_JOINTS, MIN_FLEXI_CLEARANCE, MIN_FLEXI_SWING, type FlexiBend, type FlexiCut, type FlexiRingShape } from "@/lib/flexiJoints";
 import { t } from "@/lib/i18n";
 import { useLanguage } from "@/lib/useLanguage";
 import { useState } from "react";
@@ -26,6 +26,17 @@ export type FlexiToolSettings = {
   /** The joints placed by hand (in place of the count and the ends), each perhaps with its own way of bending. */
   byHand: boolean;
   cuts: FlexiCut[];
+  /** Every cut turned to cross its part where it is narrowest: across a curving tail, a leg standing out. */
+  follow: boolean;
+  /** Ring links: round rings, or square links at 45 degrees that print without supports. */
+  ringShape: FlexiRingShape;
+  /** Knuckles, pins and folds: a swing of its own the other way (to the right, or down), and folds flat onto each other. */
+  uneven: boolean;
+  swingOther: number;
+  foldFlat: boolean;
+  /** Knuckles and pins: half the clearance at the pivot, so the links hold a pose. Folds: knuckles, or a living hinge. */
+  holdPose: boolean;
+  foldStyle: "knuckle" | "living";
 };
 
 /** What the preview found for each joint, in the order of the joints along the body. */
@@ -34,10 +45,12 @@ export type FlexiPanelPreview = {
   error: string | null;
   fewer: boolean;
   checking: boolean;
+  /** How narrow and low the body is at its joints, at the narrowest, in mm; null when unknown. */
+  smallest: { width: number; height: number } | null;
 };
 
 const AXES: readonly FlexiToolSettings["axis"][] = ["auto", "x", "z"];
-const BENDS: readonly FlexiBend[] = ["side", "pin", "fold", "chain", "rings"];
+const BENDS: readonly FlexiBend[] = ["side", "pin", "fold", "chain", "rings", "ball"];
 
 /**
  * Flexi joints (Liane's mail, 29.10.2026): a flat body cut into links along its length, with a joint printed in place
@@ -54,8 +67,10 @@ export function FlexiPanel({
   busy,
   error,
   preview,
+  printerPlay,
   onChange,
   onAddJoint,
+  onTestStrip,
   onApply,
   onCancel,
 }: {
@@ -67,7 +82,11 @@ export function FlexiPanel({
   busy: boolean;
   error: string | null;
   preview: FlexiPanelPreview | null;
+  /** The printer's play from the fit test, or null: the clearance starts from it. */
+  printerPlay: number | null;
   onChange: (patch: Partial<FlexiToolSettings>) => void;
+  /** Lays short bars with one joint each beside the body, at the clearance and a tenth either side. */
+  onTestStrip: () => void;
   /** Adds a joint where the joints are farthest apart. */
   onAddJoint: () => void;
   onApply: () => void;
@@ -80,6 +99,11 @@ export function FlexiPanel({
   const pin = settings.bend === "pin";
   const chain = settings.bend === "chain";
   const rings = settings.bend === "rings";
+  const ball = settings.bend === "ball";
+  // Knuckles, pins and folds open their V each way on its own; chains and rings turn alike every way.
+  const oneWayAllowed = settings.bend === "side" || pin || fold;
+  const living = fold && settings.foldStyle === "living";
+  const uneven = oneWayAllowed && !living && settings.uneven;
   return (
     <MovableToolPanel className="edge-modifier-panel shell-panel offset-panel flexi-panel" ariaLabel={title}>
       {(handleProps) => (<>
@@ -96,7 +120,7 @@ export function FlexiPanel({
 
       <div className="edge-modifier-target">
         <strong>{targetName}</strong>
-        <span>{t(fold ? "flexi.helpFold" : pin ? "flexi.helpPin" : chain ? "flexi.helpChain" : rings ? "flexi.helpRings" : "flexi.help")}</span>
+        <span>{t(fold ? "flexi.helpFold" : pin ? "flexi.helpPin" : chain ? "flexi.helpChain" : rings ? "flexi.helpRings" : ball ? "flexi.helpBall" : "flexi.help")}</span>
       </div>
 
       <div className="edge-modifier-field shell-openings" role="radiogroup" aria-label={t("flexi.axis")}>
@@ -136,7 +160,32 @@ export function FlexiPanel({
           ))}
         </div>
       </div>
+      {rings || settings.cuts.some((cut) => cut.bend === "rings") ? (
+        <div className="edge-modifier-field shell-openings" role="radiogroup" aria-label={t("flexi.ringShape")}>
+          <span>{t("flexi.ringShape")}</span>
+          <div className="shell-opening-options">
+            {(["round", "diamond"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                role="radio"
+                aria-checked={settings.ringShape === option}
+                className={settings.ringShape === option ? "active" : ""}
+                disabled={busy}
+                onClick={() => onChange({ ringShape: option })}
+              >
+                {t(`flexi.ringShape.${option}`)}
+              </button>
+            ))}
+          </div>
+          <span className="shell-openings-summary">{t(settings.ringShape === "diamond" ? "flexi.ringShapeDiamondHint" : "flexi.ringShapeRoundHint")}</span>
+        </div>
+      ) : null}
 
+      <label className="edge-modifier-field offset-copy">
+        <input type="checkbox" checked={settings.follow} disabled={busy} onChange={(event) => onChange({ follow: event.target.checked })} />
+        <span>{t("flexi.follow")}</span>
+      </label>
       <label className="edge-modifier-field offset-copy">
         <input type="checkbox" checked={settings.byHand} disabled={busy} onChange={(event) => onChange({ byHand: event.target.checked })} />
         <span>{t("flexi.byHand")}</span>
@@ -184,6 +233,7 @@ export function FlexiPanel({
                     <Trash2 size={15} />
                   </button>
                 </div>
+                {cut.across !== undefined ? <span className="shell-openings-summary">{t("flexi.onePart")}</span> : null}
                 {note ? <span className="flexi-joint-note">{note}</span> : null}
               </div>
             );
@@ -217,19 +267,79 @@ export function FlexiPanel({
         disabled={busy}
         onChange={(value) => onChange({ clearance: value })}
       />
-      <span className="shell-openings-summary">{t("flexi.clearanceHint")}</span>
+      <span className="shell-openings-summary">
+        {printerPlay !== null && Math.abs(printerPlay - settings.clearance) < 1e-6 ? t("flexi.clearanceFromPlay") : t("flexi.clearanceHint")}
+      </span>
+      <button type="button" className="secondary flexi-joint-add" disabled={busy} onClick={onTestStrip} title={t("flexi.testStripHint")}>
+        {t("flexi.testStrip")}
+      </button>
 
-      <EdgeModifierSlider
-        label={t(fold ? "flexi.fold" : "flexi.swing")}
-        value={settings.swing}
-        min={MIN_FLEXI_SWING}
-        max={flexiMaxSwing(settings.bend)}
-        step={1}
-        unit="°"
-        workspace={workspace}
-        disabled={busy}
-        onChange={(value) => onChange({ swing: value })}
-      />
+      {fold ? (
+        <div className="edge-modifier-field shell-openings" role="radiogroup" aria-label={t("flexi.foldStyle")}>
+          <span>{t("flexi.foldStyle")}</span>
+          <div className="shell-opening-options">
+            {(["knuckle", "living"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                role="radio"
+                aria-checked={settings.foldStyle === option}
+                className={settings.foldStyle === option ? "active" : ""}
+                disabled={busy}
+                onClick={() => onChange({ foldStyle: option })}
+              >
+                {t(`flexi.foldStyle.${option}`)}
+              </button>
+            ))}
+          </div>
+          {living ? <span className="shell-openings-summary">{t("flexi.livingHint")}</span> : null}
+        </div>
+      ) : null}
+      {settings.bend === "side" || pin ? (
+        <label className="edge-modifier-field offset-copy">
+          <input type="checkbox" checked={settings.holdPose} disabled={busy} onChange={(event) => onChange({ holdPose: event.target.checked })} />
+          <span>{t("flexi.holdPose")}</span>
+        </label>
+      ) : null}
+      {fold && !living ? (
+        <label className="edge-modifier-field offset-copy">
+          <input type="checkbox" checked={settings.foldFlat} disabled={busy} onChange={(event) => onChange({ foldFlat: event.target.checked })} />
+          <span>{t("flexi.foldFlat")}</span>
+        </label>
+      ) : null}
+      {fold && !living && settings.foldFlat ? <span className="shell-openings-summary">{t("flexi.foldFlatHint")}</span> : null}
+      {oneWayAllowed && !living && !(fold && settings.foldFlat) ? (
+        <label className="edge-modifier-field offset-copy">
+          <input type="checkbox" checked={settings.uneven} disabled={busy} onChange={(event) => onChange({ uneven: event.target.checked })} />
+          <span>{t(fold ? "flexi.unevenFold" : "flexi.uneven")}</span>
+        </label>
+      ) : null}
+      {fold && !living && settings.foldFlat ? null : (
+        <EdgeModifierSlider
+          label={t(uneven ? (fold ? "flexi.foldUp" : "flexi.swingLeft") : fold ? "flexi.fold" : "flexi.swing")}
+          value={settings.swing}
+          min={uneven ? 0 : MIN_FLEXI_SWING}
+          max={flexiMaxSwing(settings.bend)}
+          step={1}
+          unit="°"
+          workspace={workspace}
+          disabled={busy}
+          onChange={(value) => onChange({ swing: value })}
+        />
+      )}
+      {uneven && !(fold && settings.foldFlat) ? (
+        <EdgeModifierSlider
+          label={t(fold ? "flexi.foldDown" : "flexi.swingRight")}
+          value={settings.swingOther}
+          min={0}
+          max={flexiMaxSwing(settings.bend)}
+          step={1}
+          unit="°"
+          workspace={workspace}
+          disabled={busy}
+          onChange={(value) => onChange({ swingOther: value })}
+        />
+      ) : null}
 
       {fold ? null : (
         <label className="edge-modifier-field offset-copy">
@@ -239,10 +349,10 @@ export function FlexiPanel({
       )}
       {fold || settings.autoSize ? null : (
         <EdgeModifierSlider
-          label={t(pin ? "flexi.pinSize" : chain ? "flexi.chainSize" : rings ? "flexi.ringsSize" : "flexi.size")}
+          label={t(pin ? "flexi.pinSize" : chain ? "flexi.chainSize" : rings ? "flexi.ringsSize" : ball ? "flexi.ballSize" : "flexi.size")}
           value={settings.size}
-          min={4}
-          max={30}
+          min={flexiSizeRange(settings.bend).min}
+          max={flexiSizeRange(settings.bend).max}
           step={0.5}
           workspace={workspace}
           length
@@ -282,6 +392,16 @@ export function FlexiPanel({
       </>)}
       </>)}
       <FlexiPreviewSummary preview={preview} byHand={settings.byHand} count={settings.byHand ? settings.cuts.length : null} />
+      {preview?.smallest && !preview.checking ? (
+        <span className="shell-openings-summary">
+          {t("flexi.measured", {
+            width: preview.smallest.width.toFixed(1),
+            height: preview.smallest.height.toFixed(1),
+            needWidth: flexiNeeds(settings.bend, settings.foldStyle).width,
+            needHeight: flexiNeeds(settings.bend, settings.foldStyle).height,
+          })}
+        </span>
+      ) : null}
 
       {error ? <div className="edge-modifier-error" role="alert">{error}</div> : null}
       <div className="edge-modifier-footer">

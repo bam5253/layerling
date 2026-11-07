@@ -63,7 +63,7 @@ import { GRIDFINITY_LABEL_FONTS, GRIDFINITY_LABEL_OUTSIDE_KEYS, GRIDFINITY_LABEL
 import type { PortProfile } from "@/types/layerling";
 import { normalizeSnapGrid, normalizeWorkspaceSettings } from "@/lib/workplaneSettings";
 import { FLARE_KINDS, MAX_SKADIS_HOOK_MARK_COLUMNS, MAX_SKADIS_HOOK_MARK_ROWS, normalizeSkadisHookMarks } from "@/lib/shapeSettingLimits";
-import type { CadDisplayEdge, GridSize, ProjectAsset, ProjectAssetSourceFormat, ProjectAttachment, SketchOperation, SketchRevolveSettings, WorkplaneNote, WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/layerling";
+import type { CadDisplayEdge, GridSize, ProjectAsset, ProjectAssetSourceFormat, ProjectAttachment, SketchOperation, SketchRevolveSettings, WorkplaneNote, WorkplaneShape, WorkplaneWorkspaceSettings, FlexiSourceAnchor } from "@/types/layerling";
 
 export const LYL_SCHEMA_ID = "com.layerling.project";
 /** Written before the rename. Such a package is still opened - and saved back
@@ -176,6 +176,8 @@ export type LylShapeNodeV1 = {
     appliedFrame?: Record<string, unknown>;
     beforeNodeId: string;
   }>;
+  /** A flexi bundle's recipe (WorkplaneShape.flexiSource): its bodies as nodes of their own, like an edge history's. */
+  flexiSource?: { settings: Record<string, unknown>; anchor: Record<string, unknown>; beforeNodeIds: string[] };
   cadBrepAssetId?: string;
   // Format version 2 and later. Version 1 nodes keep their display edges inline
   // in `definition.cadDisplayEdges`.
@@ -282,6 +284,8 @@ function customFontCharacters(states: WorkplaneShape[][]) {
     shape.groupedShapes?.forEach(visit);
     // The body as it was before a fillet or chamfer: taking the edges back, or changing them, builds its text again.
     shape.edgeTreatmentHistory?.forEach((entry) => visit(entry.before));
+    // The bodies a flexi bundle was cut from: opening its panel again builds their text again.
+    shape.flexiSource?.before.forEach(visit);
   };
   states.forEach((shapes) => {
     ownTexts = new Map();
@@ -290,6 +294,7 @@ function customFontCharacters(states: WorkplaneShape[][]) {
       if (shape.gridfinityLabelOf && shape.gridfinityLabelOwnText) ownTexts.set(shape.gridfinityLabelOf, [...(ownTexts.get(shape.gridfinityLabelOf) ?? []), shape.gridfinityLabelOwnText]);
       shape.groupedShapes?.forEach(collect);
       shape.edgeTreatmentHistory?.forEach((entry) => collect(entry.before));
+      shape.flexiSource?.before.forEach(collect);
     };
     shapes.forEach(collect);
     shapes.forEach(visit);
@@ -977,6 +982,7 @@ function renameSerializedState(state: LylStateV1, from: string, to: string) {
     node.nodeId = renamed(node.nodeId);
     if (node.groupedShapeNodeIds) node.groupedShapeNodeIds = node.groupedShapeNodeIds.map(renamed);
     for (const entry of node.edgeTreatmentHistory ?? []) entry.beforeNodeId = renamed(entry.beforeNodeId);
+    if (node.flexiSource) node.flexiSource.beforeNodeIds = node.flexiSource.beforeNodeIds.map(renamed);
   }
 }
 
@@ -1168,6 +1174,7 @@ function referencedSourceAssetIds(states: WorkplaneShape[][]) {
     if (shape.importedMesh?.assetId) ids.add(shape.importedMesh.assetId);
     shape.groupedShapes?.forEach(visit);
     shape.edgeTreatmentHistory?.forEach((entry) => visit(entry.before));
+    shape.flexiSource?.before.forEach(visit);
   };
   states.flat().forEach(visit);
   return ids;
@@ -1188,6 +1195,7 @@ async function serializeShapeNode(
     imagePlate,
     sketchProfile,
     cadDisplayEdges,
+    flexiSource,
     ...baseDefinition
   } = canonicalizeShape(shape);
   const definition: Record<string, unknown> = await withSettingPicturesStored({ ...baseDefinition } as Record<string, unknown>, builder);
@@ -1277,6 +1285,16 @@ async function serializeShapeNode(
     });
   }
 
+  let serializedFlexi: LylShapeNodeV1["flexiSource"];
+  if (flexiSource) {
+    const beforeNodeIds: string[] = [];
+    for (const [index, before] of flexiSource.before.entries()) {
+      const beforeNodeId = `${nodeId}/flexi/${index}/${safeNodeToken(before.id)}`;
+      beforeNodeIds.push(await serializeShapeNode(before, beforeNodeId, nodes, builder, sourceAssetsByArchiveId));
+    }
+    serializedFlexi = { settings: { ...flexiSource.settings }, anchor: { ...flexiSource.anchor }, beforeNodeIds };
+  }
+
   const objectType = groupedShapeNodeIds.length
     ? "group"
     : sketchProfile
@@ -1295,6 +1313,7 @@ async function serializeShapeNode(
     ...(importedReference ? { importedMesh: importedReference } : {}),
     ...(groupedShapeNodeIds.length ? { groupedShapeNodeIds } : {}),
     ...(serializedEdgeHistory.length ? { edgeTreatmentHistory: serializedEdgeHistory } : {}),
+    ...(serializedFlexi ? { flexiSource: serializedFlexi } : {}),
     ...(cadBrepAssetId ? { cadBrepAssetId } : {}),
     ...(cadDisplayEdgesAssetId ? { cadDisplayEdgesAssetId } : {}),
   });
@@ -2128,7 +2147,7 @@ function validateShapeDefinition(definition: Record<string, unknown>, label: str
   if ([definition.width, definition.depth, definition.height].some((value) => Math.abs(value as number) > 1e9)) {
     throw new Error(`${label} dimensions exceed the supported range`);
   }
-  if (definition.importedMesh || definition.groupedShapes || definition.edgeTreatmentHistory || definition.cadBrep) {
+  if (definition.importedMesh || definition.groupedShapes || definition.edgeTreatmentHistory || definition.cadBrep || definition.flexiSource) {
     throw new Error(`${label} contains inline package-only geometry fields`);
   }
   if (definition.formulas !== undefined) {
@@ -3538,6 +3557,10 @@ async function validateDocumentAndAssets(raw: unknown, files: ArchiveFiles, list
           stringValue(record.beforeNodeId, `node '${nodeId}'.edgeTreatmentHistory[${entryIndex}].beforeNodeId`);
         });
       }
+      if (node.flexiSource != null) {
+        objectRecord(node.flexiSource, `node '${nodeId}'.flexiSource`);
+        stringArray(node.flexiSource.beforeNodeIds, `node '${nodeId}'.flexiSource.beforeNodeIds`);
+      }
       nodeById.set(nodeId, node);
     });
     const roots = stringArray(state.rootNodeIds, `state '${stateId}'.rootNodeIds`);
@@ -3551,14 +3574,15 @@ async function validateDocumentAndAssets(raw: unknown, files: ArchiveFiles, list
       if (!rootNode) throw new Error(`State '${stateId}' references missing node '${root}'`);
       if (primaryObjectIds.has(rootNode.objectId)) throw new Error(`State '${stateId}' contains duplicate object ID '${rootNode.objectId}'`);
       primaryObjectIds.add(rootNode.objectId);
-      const stack: Array<{ nodeId: string; primary: boolean; node: LylShapeNodeV1; groupIndex: number; historyIndex: number; size: number }> = [
-        { nodeId: root, primary: true, node: rootNode, groupIndex: 0, historyIndex: 0, size: 1 },
+      const stack: Array<{ nodeId: string; primary: boolean; node: LylShapeNodeV1; groupIndex: number; historyIndex: number; flexiIndex: number; size: number }> = [
+        { nodeId: root, primary: true, node: rootNode, groupIndex: 0, historyIndex: 0, flexiIndex: 0, size: 1 },
       ];
       visiting.add(root);
       while (stack.length > 0) {
         const frame = stack[stack.length - 1];
         const groups = frame.node.groupedShapeNodeIds ?? [];
         const history = frame.node.edgeTreatmentHistory ?? [];
+        const flexiBefore = frame.node.flexiSource?.beforeNodeIds ?? [];
         let childId: string | undefined;
         let childPrimary = false;
         if (frame.groupIndex < groups.length) {
@@ -3566,6 +3590,9 @@ async function validateDocumentAndAssets(raw: unknown, files: ArchiveFiles, list
           childPrimary = frame.primary;
         } else if (frame.historyIndex < history.length) {
           childId = history[frame.historyIndex++].beforeNodeId;
+          childPrimary = false;
+        } else if (frame.flexiIndex < flexiBefore.length) {
+          childId = flexiBefore[frame.flexiIndex++];
           childPrimary = false;
         }
         if (childId !== undefined) {
@@ -3585,7 +3612,7 @@ async function validateDocumentAndAssets(raw: unknown, files: ArchiveFiles, list
             primaryObjectIds.add(childNode.objectId);
           }
           visiting.add(childId);
-          stack.push({ nodeId: childId, primary: childPrimary, node: childNode, groupIndex: 0, historyIndex: 0, size: 1 });
+          stack.push({ nodeId: childId, primary: childPrimary, node: childNode, groupIndex: 0, historyIndex: 0, flexiIndex: 0, size: 1 });
         } else {
           visiting.delete(frame.nodeId);
           if (!frame.primary) historySubtreeSize.set(frame.nodeId, frame.size);
@@ -3968,6 +3995,9 @@ async function restoreShapeFromNode(
         ...(entry.appliedFrame ? { appliedFrame: entry.appliedFrame as NonNullable<WorkplaneShape["edgeTreatmentHistory"]>[number]["appliedFrame"] } : {}),
       })))
     : undefined;
+  const flexiBefore = node.flexiSource?.beforeNodeIds.length
+    ? await Promise.all(node.flexiSource.beforeNodeIds.map((beforeId) => restoreShapeFromNode(beforeId, nodeById, assetById, files, runtimeAssetByArchiveId, sourceMeshCache, derivedMeshCache, displayEdgeCache, sourceImporter, new Set(restoring))))
+    : undefined;
   const cadBrepRecord = node.cadBrepAssetId ? assetById.get(node.cadBrepAssetId) : undefined;
   restoring.delete(nodeId);
   // Curved text saved before #2196 had a box symmetric about its circle's centre: it opens with a box of its own
@@ -3977,6 +4007,9 @@ async function restoreShapeFromNode(
     ...(importedMesh ? { importedMesh } : {}),
     ...(groupedShapes ? { groupedShapes } : {}),
     ...(edgeTreatmentHistory ? { edgeTreatmentHistory } : {}),
+    ...(flexiBefore && node.flexiSource
+      ? { flexiSource: { settings: { ...node.flexiSource.settings }, anchor: { ...node.flexiSource.anchor } as unknown as FlexiSourceAnchor, before: flexiBefore } }
+      : {}),
     ...(cadBrepRecord ? { cadBrep: archiveBrepText(files, cadBrepRecord) } : {}),
   })));
 }
@@ -4118,6 +4151,8 @@ function validateLegacyRuntimeShape(shape: WorkplaneShape, label: string) {
   const groupedShapes = definition.groupedShapes;
   const edgeHistory = definition.edgeTreatmentHistory;
   const cadBrep = definition.cadBrep;
+  const flexiSource = definition.flexiSource as WorkplaneShape["flexiSource"] | undefined;
+  delete definition.flexiSource;
   delete definition.importedMesh;
   delete definition.groupedShapes;
   delete definition.edgeTreatmentHistory;
@@ -4140,6 +4175,10 @@ function validateLegacyRuntimeShape(shape: WorkplaneShape, label: string) {
   if (Array.isArray(groupedShapes)) groupedShapes.forEach((child, index) => validateLegacyRuntimeShape(child as WorkplaneShape, `${label}.groupedShapes[${index}]`));
   if (Array.isArray(edgeHistory)) edgeHistory.forEach((entry, index) => validateLegacyRuntimeShape((entry as { before: WorkplaneShape }).before, `${label}.edgeTreatmentHistory[${index}].before`));
   if (cadBrep !== undefined && typeof cadBrep !== "string") throw new Error(`${label}.cadBrep is invalid`);
+  if (flexiSource !== undefined) {
+    if (!flexiSource || !Array.isArray(flexiSource.before) || typeof flexiSource.settings !== "object" || typeof flexiSource.anchor !== "object") throw new Error(`${label}.flexiSource is invalid`);
+    flexiSource.before.forEach((before, index) => validateLegacyRuntimeShape(before, `${label}.flexiSource.before[${index}]`));
+  }
 }
 
 /**
