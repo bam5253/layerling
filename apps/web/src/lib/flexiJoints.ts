@@ -91,6 +91,13 @@ export type FlexiOptions = {
    * which stays one piece and bends there. For bodies too narrow for knuckles; print with a tough or flexible filament.
    */
   foldStyle?: "knuckle" | "living";
+  /**
+   * Knuckles, pins and balls: a round seam. Round the joint the cut is a circle about the pivot (a ball about the ball's
+   * middle) as wide as the body there, so the gap stays a thin line however the links turn and the outline stays whole,
+   * as on many printed flexi animals; one link's end is round and the other's is hollowed round it. A knuckle's neck then
+   * runs halfway up inside the round end, under and over a skin, so the top and the sides stay closed.
+   */
+  roundSeam?: boolean;
   clearance: number;
   swing: number;
   size?: number;
@@ -207,6 +214,7 @@ export function normalizeFlexiOptions(value?: Partial<Record<keyof FlexiOptions,
   if (value?.foldFlat === true || value?.foldFlat === "true") result.foldFlat = true;
   if (value?.holdPose === true || value?.holdPose === "true") result.holdPose = true;
   if (value?.foldStyle === "living") result.foldStyle = "living";
+  if (value?.roundSeam === true || value?.roundSeam === "true") result.roundSeam = true;
   const size = finiteNumber(value?.size);
   if (size !== null && size > 0) {
     const range = flexiSizeRange(result.bend);
@@ -291,6 +299,9 @@ export type FlexiJointPlan = {
   spread?: [number, number];
   /** The clearance at the pivot, when it is narrower than elsewhere to hold a pose (holdPose). */
   pivot?: number;
+  /** The round seam's radius about the pivot (roundSeam), and the height band the neck runs in inside it. */
+  seam?: number;
+  neckBand?: [number, number];
 };
 
 /** The heights of a knuckle `knuckle` wide in a body `height` high: how high each cone is, and its radius at foot and top. */
@@ -549,6 +560,7 @@ function jointSides(runtime: ManifoldToplevel, plan: FlexiJointPlan, clearance: 
   const pivot: [number, number] = [plan.u, plan.v];
   const [left, right] = vEdges(plan.swing, plan.spread);
   const sideOf = (apex: [number, number], towards: 1 | -1) => prism(runtime, sectorOutline(apex, towards, left, right, far), low, high, created);
+  if (plan.seam !== undefined) return roundSeamSides(runtime, plan, plan.seam, clearance, low, high, sideOf([plan.u - shift, plan.v], -1), sideOf([plan.u + shift, plan.v], 1), created);
 
   const sideA = sideOf([plan.u - shift, plan.v], -1);
   const clear = track(runtime.CrossSection.circle(plan.ring + clearance, 96));
@@ -570,6 +582,97 @@ function jointSides(runtime: ManifoldToplevel, plan: FlexiJointPlan, clearance: 
   const joined = track(runtime.Manifold.union([sideB, ring]));
   const b = track(joined.subtract(socket));
   return { a, b };
+}
+
+/**
+ * A knuckle's two sides with a round seam (roundSeam). The link after the cut (B) has its side of the V and the whole
+ * disc of the seam's radius round the pivot, with the knuckle's socket and a channel for the neck hollowed out of it; the
+ * link before it (A) has its side of the V beyond the seam and the clearance, the knuckle, and the neck reaching from
+ * beyond the seam to the knuckle. The disc stays in itself however B turns, so the seam stays a thin circle. The neck
+ * runs in the band `neckBand` halfway up, so the channel - the neck grown by the clearance and turned as far as the links
+ * swing either way - leaves a skin of B under and over it: the seam's top and sides stay closed, and the channel's roof
+ * bridges over the neck as the top tongue of a pin does over its eye.
+ */
+function roundSeamSides(runtime: ManifoldToplevel, plan: FlexiJointPlan, seam: number, clearance: number, low: number, high: number, sideA: ManifoldSolid, sideB: ManifoldSolid, created: { delete?: () => void }[]) {
+  const track = <T extends { delete?: () => void }>(value: T) => {
+    created.push(value);
+    return value;
+  };
+  const column = (radius: number) => {
+    const circle = track(runtime.CrossSection.circle(radius, clamp(Math.ceil((2 * Math.PI * radius) / 0.4), 48, 192)));
+    return track(circle.extrude(high - low).translate([plan.u, plan.v, low]));
+  };
+  const [bandLow, bandHigh] = plan.neckBand ?? [low, high];
+  const reach = seam + clearance + 0.5;
+  const outerA = track(sideA.subtract(column(seam + clearance)));
+  const knuckle = knuckleColumn(runtime, plan, 0, low, high, created);
+  const neck = prism(runtime, [[plan.u - reach, plan.v - plan.neck], [plan.u, plan.v - plan.neck], [plan.u, plan.v + plan.neck], [plan.u - reach, plan.v + plan.neck]], bandLow, bandHigh, created);
+  const a = track(runtime.Manifold.union([outerA, knuckle, neck]));
+
+  // The channel: the neck grown by the clearance (and a twentieth for the chords between turns), turned about the pivot
+  // as far as A turns against B: B turning to the left by the first swing turns A's neck to the right, and so on.
+  const [left, right] = plan.spread ?? [plan.swing, plan.swing];
+  const grow = clearance + 0.05;
+  const lowW = plan.neckBand ? bandLow - clearance : low;
+  const highW = plan.neckBand ? bandHigh + clearance : high;
+  const slot = track(runtime.CrossSection.ofPolygons([[[-reach - 1, -plan.neck - grow], [grow, -plan.neck - grow], [grow, plan.neck + grow], [-reach - 1, plan.neck + grow]]]));
+  const degreesFrom = (-left * 180) / Math.PI;
+  const degreesTo = (right * 180) / Math.PI;
+  const turns = Math.max(2, Math.ceil((degreesTo - degreesFrom) / 2.5));
+  const slots = Array.from({ length: turns + 1 }, (_, index) => track(slot.rotate(degreesFrom + ((degreesTo - degreesFrom) * index) / turns)));
+  const swept = track(runtime.CrossSection.union(slots.slice(1).map((next, index) => track(runtime.CrossSection.hull([slots[index], next])))));
+  const channel = track(track(swept.extrude(highW - lowW)).translate([plan.u, plan.v, lowW]));
+  const socket = knuckleColumn(runtime, plan, coneGap(plan.pivot ?? clearance), low, high, created);
+  const joined = track(runtime.Manifold.union([sideB, column(seam)]));
+  const b = track(track(joined.subtract(channel)).subtract(socket));
+  return { a, b };
+}
+
+/**
+ * How far round a joint the body reaches in its part near the cut at `u`: the farthest point of its cross-sections a
+ * little either side of the cut from the upright through (v) - or, given `w`, from the point (v, w) - in mm.
+ */
+function bodyReach(local: ManifoldSolid, u: number, v: number, w: number | null, created: { delete?: () => void }[]) {
+  const alongUp = local.transform(ALONG_UP);
+  created.push(alongUp);
+  let farthest = 0;
+  for (const offset of [-2, -1, 0, 1, 2]) {
+    const section = alongUp.slice(u + offset);
+    created.push(section);
+    for (const polygon of section.toPolygons()) {
+      for (const point of polygon) {
+        const distance = w === null ? Math.abs(point[0] - v) : Math.hypot(point[0] - v, point[1] - w);
+        farthest = Math.max(farthest, distance);
+      }
+    }
+  }
+  return farthest;
+}
+
+/**
+ * The round seam's radius for a joint (roundSeam): as far as the body reaches round it, through the V of its cut opened
+ * by the swing (so no V is left in the body there), a little more, and at least past the joint's own ring.
+ */
+function seamRadius(local: ManifoldSolid, joint: FlexiAnyPlan, created: { delete?: () => void }[]) {
+  if (joint.bend === "ball") {
+    const plan = joint.plan;
+    // A's cone round the ball's middle is open by 90 degrees less the swing from the axis.
+    const reach = bodyReach(local, plan.centre, plan.v, plan.w, created);
+    return Math.max(plan.socket + 0.5, reach / Math.cos(plan.swing) + 0.3);
+  }
+  if (joint.bend !== "side" && joint.bend !== "pin") return undefined;
+  const plan = joint.plan;
+  const [left, right] = plan.spread ?? [plan.swing, plan.swing];
+  const reach = bodyReach(local, plan.u, plan.v, null, created);
+  const least = joint.bend === "side" ? plan.ring + 1 : plan.ring + 0.5;
+  return Math.max(least, reach / Math.cos(Math.max(left, right) / 2) + 0.3);
+}
+
+/** A knuckle's neck band inside a round seam: halfway up, a pin's tongue thick skin of B under and over it with the clearance; null where the body is too low, so the neck and its channel go through. */
+function seamNeckBand(plan: FlexiJointPlan, clearance: number): [number, number] | undefined {
+  const profile = flexiPinProfile(plan.top - plan.bottom, clearance);
+  if (!profile) return undefined;
+  return [plan.bottom + profile.tongue + clearance, plan.top - profile.tongue - clearance];
 }
 
 /** One folding hinge as it is built. */
@@ -832,6 +935,8 @@ export type FlexiPinPlan = {
   spread?: [number, number];
   /** The clearance at the pivot, when it is narrower than elsewhere to hold a pose (holdPose). */
   pivot?: number;
+  /** The round seam's radius about the pin (roundSeam): the eye and the tongues reach this far. */
+  seam?: number;
 };
 
 /** The eye's radius when none is asked for, and the smallest and largest it may be, in mm. */
@@ -943,8 +1048,9 @@ function pinSides(runtime: ManifoldToplevel, plan: FlexiPinPlan, clearance: numb
   const [left, right] = vEdges(plan.swing, plan.spread);
   const sideA = prism(runtime, sectorOutline([plan.u - shift, plan.v], -1, left, right, far), low, high, created);
   const sideB = prism(runtime, sectorOutline([plan.u + shift, plan.v], 1, left, right, far), low, high, created);
-  const clear = column(plan.ring, low, high);
-  const disc = column(plan.eye, low, high);
+  // With a round seam the eye and the tongues reach as far as the seam: the eye, between the tongues, turns in itself.
+  const clear = column(plan.seam !== undefined ? plan.seam + clearance : plan.ring, low, high);
+  const disc = column(plan.seam ?? plan.eye, low, high);
 
   const outerA = track(sideA.subtract(clear));
   const pivot = plan.pivot ?? clearance;
@@ -1468,6 +1574,8 @@ export type FlexiBallPlan = {
   socket: number;
   /** How far the links turn every way, twisting too (radians): as asked, or less where the socket's mouth would let the ball out. */
   swing: number;
+  /** The round seam's radius about the ball's middle (roundSeam): the socket's shell reaches this far. */
+  seam?: number;
 };
 
 /** How far ball joints turn at most, and by default, in degrees. */
@@ -1595,7 +1703,9 @@ function ballSides(runtime: ManifoldToplevel, plan: FlexiBallPlan, clearance: nu
   const roof = track(runtime.Manifold.cylinder(grown / Math.SQRT2, grown / Math.SQRT2, 0, segments).translate([0, 0, grown / Math.SQRT2]));
   pieces.push(roof);
   // The mouth: the grown neck turned every way by the swing, as one hull from the middle out past the shell.
-  const neckLength = plan.socket + clearance + 3;
+  // With a round seam the shell reaches as far as the seam, and the neck and its mouth through it.
+  const shell = plan.seam ?? plan.socket;
+  const neckLength = shell + clearance + 3;
   const grownNeck = track(track(runtime.Manifold.cylinder(neckLength, plan.neck + clearance, plan.neck + clearance, 24)).rotate([0, -90, 0]));
   const neckTurns: ManifoldSolid[] = [grownNeck];
   for (let azimuth = 0; azimuth < 360; azimuth += 45) {
@@ -1611,13 +1721,13 @@ function ballSides(runtime: ManifoldToplevel, plan: FlexiBallPlan, clearance: nu
   // A: everything within the cone pointing at the middle, open by 90 degrees less the swing, beyond the shell.
   const openA = Math.PI / 2 - plan.swing;
   const coneA = track(track(track(runtime.Manifold.cylinder(far, 0, far * Math.tan(openA), 128)).rotate([0, -90, 0])).translate(centre));
-  const shellA = track(runtime.Manifold.sphere(plan.socket + clearance, 96).translate(centre));
+  const shellA = track(runtime.Manifold.sphere(shell + clearance, 96).translate(centre));
   const neck = track(track(track(runtime.Manifold.cylinder(neckLength, plan.neck, plan.neck, 24)).rotate([0, -90, 0])).translate(centre));
   const ball = track(ballShape(0).translate(centre));
   const a = track(runtime.Manifold.union([track(coneA.subtract(shellA)), neck, ball]));
 
   // B: the shell round the middle and everything beyond the middle, the socket hollowed out.
-  const shellB = track(runtime.Manifold.sphere(plan.socket, 96).translate(centre));
+  const shellB = track(runtime.Manifold.sphere(shell, 96).translate(centre));
   const beyond = track(runtime.Manifold.cube([far, 2 * far, 2 * far]).translate([plan.centre, plan.v - far, plan.w - far]));
   const b = track(track(runtime.Manifold.union([shellB, beyond])).subtract(socket));
   return { a, b };
@@ -1687,7 +1797,17 @@ function planOne(runtime: ManifoldToplevel, local: ManifoldSolid, u: number, ben
   if (options.holdPose && (bend === "side" || bend === "pin")) {
     (plan as FlexiJointPlan | FlexiPinPlan).pivot = Math.max(MIN_FLEXI_CLEARANCE, options.clearance / 2);
   }
-  return { bend, plan } as FlexiAnyPlan;
+  const result = { bend, plan } as FlexiAnyPlan;
+  if (options.roundSeam && (bend === "side" || bend === "pin" || bend === "ball")) {
+    (plan as FlexiJointPlan | FlexiPinPlan | FlexiBallPlan).seam = seamRadius(local, result, created);
+    if (bend === "side") (plan as FlexiJointPlan).neckBand = seamNeckBand(plan as FlexiJointPlan, options.clearance);
+  }
+  return result;
+}
+
+/** A plan as its spacing sees it: with a round seam, the seam is how far round it the joint keeps the other link away. */
+function spacingPlan<P extends { ring: number; seam?: number }>(plan: P): P {
+  return plan.seam !== undefined && plan.seam > plan.ring ? { ...plan, ring: plan.seam + 0.5 } : plan;
 }
 
 /** How far apart two neighbouring joints of the same way of bending must be. */
@@ -1699,10 +1819,12 @@ function sameSpacing(previous: FlexiAnyPlan, next: FlexiAnyPlan, clearance: numb
       return flexiChainSpacing(previous.plan, next.plan as FlexiChainPlan, clearance);
     case "rings":
       return flexiRingSpacing(previous.plan, next.plan as FlexiRingPlan);
-    case "ball":
-      return flexiBallSpacing(previous.plan, next.plan as FlexiBallPlan);
+    case "ball": {
+      const shell = (plan: FlexiBallPlan) => (plan.seam !== undefined ? { ...plan, socket: Math.max(plan.socket, plan.seam + 0.5) } : plan);
+      return flexiBallSpacing(shell(previous.plan), shell(next.plan as FlexiBallPlan));
+    }
     default:
-      return flexiMinimumSpacing(previous.plan, next.plan as FlexiJointPlan | FlexiPinPlan, clearance);
+      return flexiMinimumSpacing(spacingPlan(previous.plan), spacingPlan(next.plan as FlexiJointPlan | FlexiPinPlan), clearance);
   }
 }
 
@@ -2206,7 +2328,7 @@ export function previewSolid(runtime: ManifoldToplevel, body: ManifoldSolid, giv
           const plan = "code" in entry ? null : entry;
           const jointV = plan && "v" in plan.plan ? plan.plan.v : (from + to) / 2;
           const jointW = plan ? ("w" in plan.plan ? plan.plan.w : (plan.plan.bottom + plan.plan.top) / 2) : (lowW + highW) / 2;
-          const radius = !plan ? 0 : plan.bend === "side" || plan.bend === "chain" ? plan.plan.ring : plan.bend === "pin" ? plan.plan.eye : plan.bend === "rings" ? plan.plan.size / 2 : plan.bend === "ball" ? plan.plan.socket : 0;
+          const radius = !plan ? 0 : plan.bend === "side" ? plan.plan.seam ?? plan.plan.ring : plan.bend === "chain" ? plan.plan.ring : plan.bend === "pin" ? plan.plan.seam ?? plan.plan.eye : plan.bend === "rings" ? plan.plan.size / 2 : plan.bend === "ball" ? plan.plan.seam ?? plan.plan.socket : 0;
           const direction = pointOutOfCut([site.pivot[0] + 1, site.pivot[1], 0], site);
           return {
             centre: world(pointOutOfCut([site.pivot[0], (from + to) / 2, (lowW + highW) / 2], site)),
