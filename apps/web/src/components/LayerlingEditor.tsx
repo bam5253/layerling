@@ -47,7 +47,7 @@ import { DEFAULT_TEXT_LAYERS, layerTextKeyringArgument, placedKeyring, layerText
 import { limitedText } from "@/lib/textLength";
 import { NAME_TAG_LAYERS, NAME_TAG_LETTER_SIZE, textKerningPatch, textLetterSize, textLetterSizePatch, textShrinkPatch, textSpacingPatch } from "@/lib/nameTag";
 import { DEFAULT_ICON_TAG_WIDTH, ICON_TAG_LAYERS, iconLayersReach, iconTagFinishedWidth, iconWidthInFinished, MAX_ICON_TAG_WIDTH, MIN_ICON_TAG_WIDTH, isIconLayerBody, layersOnlyRecolored, normalizeIconTagCount } from "@/lib/iconTag";
-import { automaticFlexiJoints, automaticFoldJoints, FLEXI_DEFAULTS, normalizeFlexiOptions, type FlexiOptions, automaticPinJoints, flexiDefaultSwing, automaticChainJoints, automaticRingJoints, type FlexiPreview, automaticBallJoints, MAX_FLEXI_CLEARANCE, MIN_FLEXI_CLEARANCE } from "@/lib/flexiJoints";
+import { automaticFlexiJoints, automaticFoldJoints, FLEXI_DEFAULTS, normalizeFlexiOptions, type FlexiOptions, automaticPinJoints, flexiDefaultSwing, automaticChainJoints, automaticRingJoints, type FlexiPreview, automaticBallJoints, MAX_FLEXI_CLEARANCE, MIN_FLEXI_CLEARANCE, automaticBarrelJoints } from "@/lib/flexiJoints";
 import { isLidBox, lidBodyUp, lidGroupBody, lidLatchOnBox, lidGroupBodyResized, lidGroupStretched, lidOnOtherEndOnly, lidOnTop, lidPartsTurned, lidPlaceAgain, lidSetMoved, lidSetToPlateMiddle, lidsAllOnTop, lidBodyUnderTexture, lidToChange, lidTurnedWithHinge, lidTurnsWithHinge } from "@/lib/lidGroup";
 import { shellInsertForShapes, shellInsertLaid } from "@/lib/shellInsertShapes";
 import { SHELL_INSERT_LID_ROOM, SHELL_INSERT_ROOF_ROOM } from "@/lib/shellInsert";
@@ -3527,7 +3527,7 @@ function flexiToolFromOptions(recipe: Record<string, unknown>, extent: { x: numb
     clearance: options.clearance,
     swing: options.swing,
     autoSize: options.size === undefined,
-    size: options.size ?? (options.bend === "pin" ? 10 : options.bend === "chain" ? 9 : 12),
+    size: options.size ?? (options.bend === "pin" ? 10 : options.bend === "chain" ? 9 : options.bend === "barrel" ? 5 : 12),
     evenLinks: options.start === undefined && options.end === undefined,
     start: options.start ?? Math.round(length / 5),
     end: options.end ?? Math.round(length / 5),
@@ -10464,7 +10464,7 @@ export function LayerlingEditor({
     });
     const body = withSelectionPivot(recipe, activeRotationPivot);
     const consumed = new Set(replace ? [replace] : targets.map((shape) => shape.id));
-    commitShapes([...shapesRef.current.filter((shape) => !consumed.has(shape.id)), body], body.id, t(result.bend === "fold" && options.foldStyle === "living" ? "status.flexiLiving" : result.bend === "fold" ? "status.flexiFolded" : result.bend === "chain" ? "status.flexiChained" : result.bend === "rings" ? "status.flexiRinged" : result.bend === "pin" ? "status.flexiPinned" : result.bend === "ball" ? "status.flexiBalled" : "status.flexiMade", { joints: result.joints, links: result.links.length, swing: result.swing }));
+    commitShapes([...shapesRef.current.filter((shape) => !consumed.has(shape.id)), body], body.id, t(result.bend === "fold" && options.foldStyle === "living" ? "status.flexiLiving" : result.bend === "fold" ? "status.flexiFolded" : result.bend === "chain" ? "status.flexiChained" : result.bend === "rings" ? "status.flexiRinged" : result.bend === "pin" ? "status.flexiPinned" : result.bend === "ball" ? "status.flexiBalled" : result.bend === "barrel" ? "status.flexiBarrelled" : "status.flexiMade", { joints: result.joints, links: result.links.length, swing: result.swing }));
     return { ok: true as const, id: body.id, joints: result.joints, links: result.links.length, swing: result.swing, axis: result.axis, bend: result.bend };
   }, [commitShapes, selectedShapes, activeRotationPivot]);
 
@@ -26744,10 +26744,10 @@ export function LayerlingEditor({
               const width = flexiTool.axis === "x" ? extent.z : flexiTool.axis === "z" ? extent.x : Math.min(extent.x, extent.z);
               const turned = patch.bend && patch.bend !== current.bend
                 ? {
-                    joints: patch.bend === "fold" ? automaticFoldJoints(length) : patch.bend === "pin" ? automaticPinJoints(length, width) : patch.bend === "chain" ? automaticChainJoints(length, width) : patch.bend === "rings" ? automaticRingJoints(length, Math.min(width, extent.y)) : patch.bend === "ball" ? automaticBallJoints(length, width, extent.y) : automaticFlexiJoints(length, width),
+                    joints: patch.bend === "fold" ? automaticFoldJoints(length) : patch.bend === "pin" ? automaticPinJoints(length, width) : patch.bend === "chain" ? automaticChainJoints(length, width) : patch.bend === "rings" ? automaticRingJoints(length, Math.min(width, extent.y)) : patch.bend === "ball" ? automaticBallJoints(length, width, extent.y) : patch.bend === "barrel" ? automaticBarrelJoints(length, extent.y) : automaticFlexiJoints(length, width),
                     swing: flexiDefaultSwing(patch.bend),
                     // A knuckle starts at 12 mm, a pin's eye at 10 mm and a chain's tongue at 9 mm, when the size is not left to the tool.
-                    size: patch.bend === "pin" ? 10 : patch.bend === "chain" ? 9 : 12,
+                    size: patch.bend === "pin" ? 10 : patch.bend === "chain" ? 9 : patch.bend === "barrel" ? 5 : 12,
                   }
                 : {};
               return { ...current, ...turned, ...patch, error: null };

@@ -52,7 +52,7 @@ export type FlexiPanelPreview = {
 };
 
 const AXES: readonly FlexiToolSettings["axis"][] = ["auto", "x", "z"];
-const BENDS: readonly FlexiBend[] = ["side", "pin", "fold", "chain", "rings", "ball"];
+const BENDS: readonly FlexiBend[] = ["side", "pin", "fold", "barrel", "chain", "rings", "ball"];
 
 /**
  * Flexi joints (Liane's mail, 29.10.2026): a flat body cut into links along its length, with a joint printed in place
@@ -102,6 +102,8 @@ export function FlexiPanel({
   const chain = settings.bend === "chain";
   const rings = settings.bend === "rings";
   const ball = settings.bend === "ball";
+  // A hidden barrel folds up and down as a folding hinge does, and its swing is named so.
+  const barrel = settings.bend === "barrel";
   // Knuckles, pins and folds open their V each way on its own; chains and rings turn alike every way.
   const oneWayAllowed = settings.bend === "side" || pin || fold;
   const living = fold && settings.foldStyle === "living";
@@ -122,7 +124,7 @@ export function FlexiPanel({
 
       <div className="edge-modifier-target">
         <strong>{targetName}</strong>
-        <span>{t(fold ? "flexi.helpFold" : pin ? "flexi.helpPin" : chain ? "flexi.helpChain" : rings ? "flexi.helpRings" : ball ? "flexi.helpBall" : "flexi.help")}</span>
+        <span>{t(fold ? "flexi.helpFold" : pin ? "flexi.helpPin" : chain ? "flexi.helpChain" : rings ? "flexi.helpRings" : ball ? "flexi.helpBall" : barrel ? "flexi.helpBarrel" : "flexi.help")}</span>
       </div>
 
       <div className="edge-modifier-field shell-openings" role="radiogroup" aria-label={t("flexi.axis")}>
@@ -324,7 +326,7 @@ export function FlexiPanel({
       ) : null}
       {fold && !living && settings.foldFlat ? null : (
         <EdgeModifierSlider
-          label={t(uneven ? (fold ? "flexi.foldUp" : "flexi.swingLeft") : fold ? "flexi.fold" : "flexi.swing")}
+          label={t(uneven ? (fold ? "flexi.foldUp" : "flexi.swingLeft") : fold || barrel ? "flexi.fold" : "flexi.swing")}
           value={settings.swing}
           min={uneven ? 0 : MIN_FLEXI_SWING}
           max={flexiMaxSwing(settings.bend)}
@@ -357,7 +359,7 @@ export function FlexiPanel({
       )}
       {fold || settings.autoSize ? null : (
         <EdgeModifierSlider
-          label={t(pin ? "flexi.pinSize" : chain ? "flexi.chainSize" : rings ? "flexi.ringsSize" : ball ? "flexi.ballSize" : "flexi.size")}
+          label={t(pin ? "flexi.pinSize" : chain ? "flexi.chainSize" : rings ? "flexi.ringsSize" : ball ? "flexi.ballSize" : barrel ? "flexi.barrelSize" : "flexi.size")}
           value={settings.size}
           min={flexiSizeRange(settings.bend).min}
           max={flexiSizeRange(settings.bend).max}

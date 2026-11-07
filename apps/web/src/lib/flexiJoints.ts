@@ -50,7 +50,7 @@ import type { WorkplaneShape } from "@/types/layerling";
 export type FlexiAxis = "x" | "z";
 
 /** Which way the links move: to the sides on a knuckle or a pin, in the plate's plane; up and down, folding about the cut; or both, hanging together like a chain or on rings. */
-export type FlexiBend = "side" | "fold" | "pin" | "chain" | "rings" | "ball";
+export type FlexiBend = "side" | "fold" | "pin" | "chain" | "rings" | "ball" | "barrel";
 
 /**
  * How many joints (left out: as many as the body's length and width suggest), the clearance and the swing to either side,
@@ -115,7 +115,7 @@ export type FlexiRingShape = "round" | "diamond";
  */
 export type FlexiCut = { at: number; bend?: FlexiBend; across?: number; angle?: number };
 
-const FLEXI_BENDS: readonly FlexiBend[] = ["side", "fold", "pin", "chain", "rings", "ball"];
+const FLEXI_BENDS: readonly FlexiBend[] = ["side", "fold", "pin", "chain", "rings", "ball", "barrel"];
 
 /** A way of bending as the panel or the AI names it, or null. */
 export function flexiBendOf(value: unknown): FlexiBend | null {
@@ -164,6 +164,7 @@ function clamp(value: number, min: number, max: number) {
 export function flexiMaxSwing(bend?: FlexiBend) {
   if (bend === "rings") return MAX_FLEXI_RINGS_SWING;
   if (bend === "ball") return MAX_FLEXI_BALL_SWING;
+  if (bend === "barrel") return MAX_FLEXI_BARREL_SWING;
   return bend === "fold" ? MAX_FLEXI_FOLD : bend === "pin" ? MAX_FLEXI_PIN_SWING : bend === "chain" ? MAX_FLEXI_CHAIN_SWING : MAX_FLEXI_SWING;
 }
 
@@ -171,6 +172,7 @@ export function flexiMaxSwing(bend?: FlexiBend) {
 export function flexiDefaultSwing(bend?: FlexiBend) {
   if (bend === "rings") return DEFAULT_FLEXI_RINGS_SWING;
   if (bend === "ball") return DEFAULT_FLEXI_BALL_SWING;
+  if (bend === "barrel") return DEFAULT_FLEXI_BARREL_SWING;
   return bend === "fold" ? DEFAULT_FLEXI_FOLD : bend === "pin" ? DEFAULT_FLEXI_PIN_SWING : bend === "chain" ? DEFAULT_FLEXI_CHAIN_SWING : FLEXI_DEFAULTS.swing;
 }
 
@@ -197,6 +199,9 @@ export function normalizeFlexiOptions(value?: Partial<Record<keyof FlexiOptions,
   } else if (bend === "ball") {
     result.bend = "ball";
     result.swing = DEFAULT_FLEXI_BALL_SWING;
+  } else if (bend === "barrel") {
+    result.bend = "barrel";
+    result.swing = DEFAULT_FLEXI_BARREL_SWING;
   }
   const joints = finiteNumber(value?.joints);
   if (joints !== null && joints >= 1) result.joints = clamp(Math.round(joints), 1, MAX_FLEXI_JOINTS);
@@ -1741,6 +1746,224 @@ export function automaticBallJoints(length: number, width: number, height: numbe
   return clamp(Math.floor(length / spacing) - 1, 1, 15);
 }
 
+/** One hidden barrel joint as it is built. */
+export type FlexiBarrelPlan = {
+  /** Where the cut and the barrel's axis lie along the body (u) and to the side (v), from where to where the body reaches there, and the axis's height (w). */
+  u: number;
+  v: number;
+  bottom: number;
+  top: number;
+  w: number;
+  /** The barrel's radius in its middle and at its ends, half its length across the body, and how far either side of the middle it keeps its full radius. */
+  barrel: number;
+  end: number;
+  length: number;
+  flat: number;
+  /** Half the fin's width (the neck, standing on the plate) and the height of its top. */
+  neck: number;
+  finTop: number;
+  /** The seam's radius about the axis: the link after the cut owns the round end within it. */
+  seam: number;
+  /** How far the links fold up and down (radians). */
+  swing: number;
+};
+
+/** How far barrel joints fold up and down at most, and by default, in degrees. */
+export const MAX_FLEXI_BARREL_SWING = 45;
+export const DEFAULT_FLEXI_BARREL_SWING = 30;
+/** The barrel's radius at least and, left to the tool, at most; its ends' radius at least; the floor under the pocket, the skin over its roof and the wall beside its ends; all in mm. */
+const MIN_BARREL = 1;
+const AUTO_BARREL = 2.5;
+const BARREL_END = 0.6;
+const BARREL_FLOOR = 1;
+const BARREL_SKIN = 1;
+const BARREL_WALL = 1.2;
+/** How much of the barrel's radius the fin's top stays below its axis. */
+const BARREL_FIN_DROP = 0.4;
+
+/** The barrel's radius that fits in a body `height` high: the floor, the pocket with its 45 degree pointed roof, and the skin over it. */
+export function flexiBarrelRadius(height: number, clearance: number) {
+  return (height - BARREL_FLOOR - BARREL_SKIN) / (1 + Math.SQRT2) - coneGap(clearance);
+}
+
+/**
+ * The barrel's measures across a body `halfWidth` to either side: the fin's half width, how far its full radius reaches
+ * either side of the middle (past the fin and the slot round it), half its length - its 45 degree cones running down from
+ * the middle to the ends' radius, or a wall and the clearance short of the body's sides, so nothing of its underside
+ * overhangs flat - and its ends' radius. Null when the body is too narrow for ends that reach past the slot.
+ */
+export function flexiBarrelAcross(halfWidth: number, radius: number, clearance: number) {
+  const room = halfWidth - BARREL_WALL - coneGap(clearance);
+  const neck = clamp(0.25 * room, 0.8, 2.5);
+  const flat = neck + clearance + 0.5;
+  const length = Math.min(room, flat + radius - BARREL_END);
+  if (length < flat + 0.4 - 1e-9) return null;
+  return { length, neck, flat, end: Math.max(BARREL_END, radius - (length - flat)) };
+}
+
+/**
+ * How far round the axis at height `w` the body reaches in the side view near the cut at `u`: the farthest any point of
+ * its cross-sections a little either side of the cut lies above or below the axis, in mm.
+ */
+function heightReach(local: ManifoldSolid, u: number, w: number, created: { delete?: () => void }[]) {
+  const alongUp = local.transform(ALONG_UP);
+  created.push(alongUp);
+  let farthest = 0;
+  for (const offset of [-2, -1, 0, 1, 2]) {
+    const section = alongUp.slice(u + offset);
+    created.push(section);
+    for (const polygon of section.toPolygons()) for (const point of polygon) farthest = Math.max(farthest, Math.abs(point[1] - w));
+  }
+  return farthest;
+}
+
+/** The seam's radius about a barrel's axis for a swing: past the pocket's wall, and through the V the swing would open past the body's top and bottom. */
+function barrelSeam(reach: number, pocket: number, swing: number) {
+  return Math.max(pocket + BARREL_WALL, reach / Math.cos(swing / 2) + 0.3);
+}
+
+/** How far apart two barrel joints must be: both round ends and the clearance. */
+function flexiBarrelSpacing(previous: FlexiBarrelPlan, next: FlexiBarrelPlan, clearance: number) {
+  return previous.seam + next.seam + 2 * clearance + 1;
+}
+
+/**
+ * The hidden barrel joints for a body in the joint frame: the barrel as thick as the body's height allows (or as asked by
+ * `size`, its diameter), its axis low enough to leave a 45 degree roof and a skin over the pocket, as long as the width
+ * allows; the swing made smaller where the fin, folded, would come out through the top; or why it does not fit.
+ */
+function planBarrels(runtime: ManifoldToplevel, body: ManifoldSolid, positions: readonly number[], options: FlexiOptions, created: { delete?: () => void }[]): FlexiBarrelPlan[] | FlexiError {
+  const alongUp = body.transform(ALONG_UP);
+  created.push(alongUp);
+  const plans: FlexiBarrelPlan[] = [];
+  const gap = coneGap(options.clearance);
+  for (const [index, u] of positions.entries()) {
+    const site = jointSite(runtime, alongUp, u, created);
+    if (!site) return { code: "tooThin", joint: index + 1, value: 0 };
+    const height = site.top - site.bottom;
+    const barrel = Math.min(options.size !== undefined ? options.size / 2 : AUTO_BARREL, flexiBarrelRadius(height, options.clearance));
+    if (barrel < MIN_BARREL - 1e-9) return { code: "tooFlat", joint: index + 1, value: height };
+    const across = flexiBarrelAcross(site.halfWidth, barrel, options.clearance);
+    if (!across) return { code: "tooThin", joint: index + 1, value: 2 * site.halfWidth };
+    const pocket = barrel + gap;
+    const w = site.bottom + BARREL_FLOOR + pocket;
+    const finTop = w - BARREL_FIN_DROP * barrel;
+    const reach = heightReach(body, u, w, created);
+    // Folded, the fin's top turns up about the axis; where it meets the seam it must stay a skin under the body's top.
+    let degrees = clamp(options.swing, MIN_FLEXI_SWING, MAX_FLEXI_BARREL_SWING);
+    const rises = (value: number) => {
+      const angle = (value * Math.PI) / 180;
+      const seam = barrelSeam(reach, pocket, angle);
+      return { seam, top: w + seam * Math.sin(angle) - BARREL_FIN_DROP * barrel * Math.cos(angle) + options.clearance };
+    };
+    while (degrees > MIN_FLEXI_SWING && rises(degrees).top > site.top - 0.8 * BARREL_SKIN) degrees -= 1;
+    if (rises(degrees).top > site.top - 0.8 * BARREL_SKIN) return { code: "tooFlat", joint: index + 1, value: height };
+    const swing = (degrees * Math.PI) / 180;
+    const plan: FlexiBarrelPlan = { u, v: site.v, bottom: site.bottom, top: site.top, w, barrel, ...across, finTop, seam: rises(degrees).seam, swing };
+    const previous = plans[plans.length - 1];
+    if (previous && plan.u - previous.u < flexiBarrelSpacing(previous, plan, options.clearance)) return { code: "tooClose", joint: index + 1, value: flexiBarrelSpacing(previous, plan, options.clearance) };
+    plans.push(plan);
+  }
+  return plans;
+}
+
+/**
+ * The two sides of a hidden barrel joint, a hinge folding up and down with nothing of it to be seen from above or from the
+ * sides. The link after the cut (B) has its side of the V and the round end within the seam's radius about the axis,
+ * with the pocket and the fin's slot hollowed out of it; the link before it (A) has its side of the V beyond the seam and
+ * the clearance, the barrel and the fin. The barrel lies across the body on the axis, round about it, thickest in the
+ * middle and tapering at 45 degrees to its ends (so its underside prints without support), on the fin, an upright plate
+ * standing on the plate along the axis. The pocket is the barrel grown by the clearance with a 45 degree pointed roof; the
+ * slot is the fin grown by the clearance and turned by the swing up and down, open only at the bottom. The barrel is
+ * wider than the slot, so it cannot be pulled out or drop out; as it is round about its axis, the links fold about it.
+ */
+function barrelSides(runtime: ManifoldToplevel, plan: FlexiBarrelPlan, clearance: number, low: number, far: number, created: { delete?: () => void }[]) {
+  const track = <T extends { delete?: () => void }>(value: T) => {
+    created.push(value);
+    return value;
+  };
+  /** A solid of revolution about the axis across the body, from its outline (radius, offset across). */
+  const aboutAxis = (outline: [number, number][]) => {
+    const section = track(runtime.CrossSection.ofPolygons([outline]));
+    const segments = clamp(Math.ceil((2 * Math.PI * plan.seam) / 0.4), 48, 160);
+    // Revolved about the section's y, which becomes z; SIDE_VIEW then turns z into -v.
+    const revolved = track(section.revolve(segments));
+    return track(revolved.transform(SIDE_VIEW).translate([plan.u, plan.v, plan.w]));
+  };
+  /** A round rod about the axis, `radius` wide, across the whole body. */
+  const rod = (radius: number) => {
+    const segments = clamp(Math.ceil((2 * Math.PI * radius) / 0.4), 48, 192);
+    return track(track(runtime.Manifold.cylinder(2 * far, radius, radius, segments)).transform(SIDE_VIEW).translate([plan.u, plan.v + far, plan.w]));
+  };
+  const across = (polygon: [number, number][]) => {
+    const section = track(runtime.CrossSection.ofPolygons([polygon]));
+    return track(track(section.extrude(2 * far)).transform(SIDE_VIEW).translate([0, plan.v + far, 0]));
+  };
+  const half = Math.PI / 2 - plan.swing / 2;
+  const shift = clearance / 2 / Math.sin(half);
+  const sideA = across(sectorOutline([plan.u - shift, plan.w], -1, plan.swing / 2, plan.swing / 2, far));
+  const sideB = across(sectorOutline([plan.u + shift, plan.w], 1, plan.swing / 2, plan.swing / 2, far));
+
+  // The barrel's outline from one end to the other (radius against the offset across), mirrored for the pocket's offset.
+  const cone = plan.flat + (plan.barrel - plan.end);
+  const outline = (radius: number, end: number, length: number, flat: number, coneTo: number): [number, number][] => {
+    const half: [number, number][] = coneTo < length ? [[end, -length], [end, -coneTo], [radius, -flat], [radius, flat], [end, coneTo], [end, length]] : [[end, -length], [radius, -flat], [radius, flat], [end, length]];
+    return [[0, -length], ...half, [0, length]];
+  };
+  const barrel = aboutAxis(outline(plan.barrel, plan.end, plan.length, plan.flat, cone));
+  // The pocket: the barrel's outline, whole across its axis, grown by the clearance with round corners, its half beside the axis turned.
+  const whole = outline(plan.barrel, plan.end, plan.length, plan.flat, cone);
+  const mirrored: [number, number][] = [...whole.slice(1, -1), ...whole.slice(1, -1).reverse().map(([r, t]) => [-r, t] as [number, number])];
+  const grown = track(track(runtime.CrossSection.ofPolygons([mirrored])).offset(clearance, "Round", 2, 32));
+  const halfPlane = track(runtime.CrossSection.ofPolygons([[[0, -plan.length - 5], [plan.barrel + 5, -plan.length - 5], [plan.barrel + 5, plan.length + 5], [0, plan.length + 5]]]));
+  const pocketOutline = track(grown.intersect(halfPlane));
+  const pocketSegments = clamp(Math.ceil((2 * Math.PI * plan.seam) / 0.4), 48, 160);
+  const pocketBody = track(track(pocketOutline.revolve(pocketSegments)).transform(SIDE_VIEW).translate([plan.u, plan.v, plan.w]));
+  // Its 45 degree pointed roof, a tent over it whose ridge follows the pocket's radius along the axis.
+  const gap = coneGap(clearance);
+  const stations: [number, number][] = (cone < plan.length
+    ? [[-(plan.length + clearance), plan.end], [-cone, plan.end], [-plan.flat, plan.barrel], [plan.flat, plan.barrel], [cone, plan.end], [plan.length + clearance, plan.end]]
+    : [[-(plan.length + clearance), plan.end], [-plan.flat, plan.barrel], [plan.flat, plan.barrel], [plan.length + clearance, plan.end]]).map(([t, r]) => [t, r + gap]);
+  const tent = (t: number, radius: number): [number, number, number][] => [
+    [plan.u - radius * Math.SQRT1_2, plan.v - t, plan.w + radius * Math.SQRT1_2 - 0.01],
+    [plan.u + radius * Math.SQRT1_2, plan.v - t, plan.w + radius * Math.SQRT1_2 - 0.01],
+    [plan.u, plan.v - t, plan.w + radius * Math.SQRT2],
+  ];
+  const roofs = stations.slice(1).map(([t, r], index) => track(runtime.Manifold.hull([...tent(stations[index][0], stations[index][1]), ...tent(t, r)])));
+  const pocket = track(runtime.Manifold.union([pocketBody, ...roofs]));
+
+  // The fin: from beyond the seam to the axis, from below the plate up into the barrel.
+  const reach = plan.seam + clearance + 0.5;
+  const fin = prism(runtime, [[plan.u - reach - 1, plan.v - plan.neck], [plan.u, plan.v - plan.neck], [plan.u, plan.v + plan.neck], [plan.u - reach - 1, plan.v + plan.neck]], low - 1, plan.finTop, created);
+  // The slot: the fin grown by the clearance (and a twentieth for the chords between turns), turned about the axis.
+  const grow = clearance + 0.05;
+  const corners: [number, number][] = [[-reach - 2, low - 6 - plan.w], [grow, low - 6 - plan.w], [grow, plan.finTop + grow - plan.w], [-reach - 2, plan.finTop + grow - plan.w]];
+  const degrees = (plan.swing * 180) / Math.PI;
+  const turns = Math.max(2, Math.ceil((2 * degrees) / 2.5));
+  const turned = Array.from({ length: turns + 1 }, (_, index) => {
+    const angle = ((-degrees + (2 * degrees * index) / turns) * Math.PI) / 180;
+    return corners.flatMap(([du, dw]) => {
+      const u = plan.u + du * Math.cos(angle) - dw * Math.sin(angle);
+      const w = plan.w + du * Math.sin(angle) + dw * Math.cos(angle);
+      return [[u, plan.v - plan.neck - grow, w], [u, plan.v + plan.neck + grow, w]] as [number, number, number][];
+    });
+  });
+  const slot = track(runtime.Manifold.union(turned.slice(1).map((next, index) => track(runtime.Manifold.hull([...turned[index], ...next])))));
+
+  const a = track(runtime.Manifold.union([track(sideA.subtract(rod(plan.seam + clearance))), barrel, fin]));
+  const b = track(track(track(runtime.Manifold.union([sideB, rod(plan.seam)])).subtract(pocket)).subtract(slot));
+  return { a, b };
+}
+
+/** How many barrel joints a body `length` long and `height` high gets when none are asked for: as many as leave room for two round ends each. */
+export function automaticBarrelJoints(length: number, height: number, clearance = FLEXI_DEFAULTS.clearance, swing = DEFAULT_FLEXI_BARREL_SWING) {
+  const barrel = clamp(flexiBarrelRadius(height, clearance), MIN_BARREL, AUTO_BARREL);
+  const pocket = barrel + coneGap(clearance);
+  const reach = Math.max(BARREL_FLOOR + pocket, height - BARREL_FLOOR - pocket);
+  const spacing = 2 * barrelSeam(reach, pocket, (swing * Math.PI) / 180) + 2 * clearance + 1;
+  return clamp(Math.floor(length / spacing) - 1, 1, 15);
+}
+
 /** One joint's plan, with its way of bending. */
 export type FlexiAnyPlan =
   | { bend: "side"; plan: FlexiJointPlan }
@@ -1748,9 +1971,10 @@ export type FlexiAnyPlan =
   | { bend: "pin"; plan: FlexiPinPlan }
   | { bend: "chain"; plan: FlexiChainPlan }
   | { bend: "rings"; plan: FlexiRingPlan }
-  | { bend: "ball"; plan: FlexiBallPlan };
+  | { bend: "ball"; plan: FlexiBallPlan }
+  | { bend: "barrel"; plan: FlexiBarrelPlan };
 
-export type FlexiResult = { links: ManifoldSolid[]; joints: FlexiAnyPlan[]; plans: FlexiJointPlan[]; folds: FlexiFoldPlan[]; pins: FlexiPinPlan[]; chains: FlexiChainPlan[]; rings: FlexiRingPlan[]; balls: FlexiBallPlan[] } | { error: FlexiError };
+export type FlexiResult = { links: ManifoldSolid[]; joints: FlexiAnyPlan[]; plans: FlexiJointPlan[]; folds: FlexiFoldPlan[]; pins: FlexiPinPlan[]; chains: FlexiChainPlan[]; rings: FlexiRingPlan[]; balls: FlexiBallPlan[]; barrels: FlexiBarrelPlan[] } | { error: FlexiError };
 
 /**
  * How many joints a body `length` long and `width` wide gets when none are asked for: as many as leave links long enough
@@ -1786,7 +2010,9 @@ function planOne(runtime: ManifoldToplevel, local: ManifoldSolid, u: number, ben
             ? planRings(runtime, local, [u], own, created)
             : bend === "ball"
               ? planBalls(runtime, local, [u], own, created)
-              : planJoints(runtime, local, [u], own, created);
+              : bend === "barrel"
+                ? planBarrels(runtime, local, [u], own, created)
+                : planJoints(runtime, local, [u], own, created);
   if ("code" in planned) return "joint" in planned ? { ...planned, joint } : planned;
   const plan = planned[0];
   // Different ways: the joint is built for the larger, each side of its V opened by its own (a narrow neck may allow less).
@@ -1819,6 +2045,8 @@ function sameSpacing(previous: FlexiAnyPlan, next: FlexiAnyPlan, clearance: numb
       return flexiChainSpacing(previous.plan, next.plan as FlexiChainPlan, clearance);
     case "rings":
       return flexiRingSpacing(previous.plan, next.plan as FlexiRingPlan);
+    case "barrel":
+      return flexiBarrelSpacing(previous.plan, next.plan as FlexiBarrelPlan, clearance);
     case "ball": {
       const shell = (plan: FlexiBallPlan) => (plan.seam !== undefined ? { ...plan, socket: Math.max(plan.socket, plan.seam + 0.5) } : plan);
       return flexiBallSpacing(shell(previous.plan), shell(next.plan as FlexiBallPlan));
@@ -2082,6 +2310,8 @@ function sidesOf(runtime: ManifoldToplevel, joint: FlexiAnyPlan, clearance: numb
       return ringSides(runtime, joint.plan, clearance, far, created);
     case "ball":
       return ballSides(runtime, joint.plan, clearance, far, created);
+    case "barrel":
+      return barrelSides(runtime, joint.plan, clearance, low, far, created);
     default:
       return jointSides(runtime, joint.plan, clearance, low, high, far, created);
   }
@@ -2113,7 +2343,9 @@ function flexiSetup(body: ManifoldSolid, given: FlexiOptions, created: { delete?
             ? automaticRingJoints(length, Math.min(width, high - low - 2), options.clearance, options.swing)
             : bend === "ball"
               ? automaticBallJoints(length, width, high - low - 2, options.clearance, options.swing)
-              : automaticFlexiJoints(length, width, options.clearance, options.swing);
+              : bend === "barrel"
+                ? automaticBarrelJoints(length, high - low - 2, options.clearance, options.swing)
+                : automaticFlexiJoints(length, width, options.clearance, options.swing);
   /** The cuts for `count` joints spread along the body, or null where they do not fit along it. */
   const spread = (count: number) => {
     const positions = flexiJointPositions(bounds.min[0], bounds.max[0], count, options.start, options.end);
@@ -2246,7 +2478,7 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
     links.push(...order.map((entry) => entry.piece.transform(toWorld(frame))));
     handedOver = true;
     const of = <B extends FlexiBend>(bend: B) => joints.filter((joint) => joint.bend === bend).map((joint) => joint.plan) as Extract<FlexiAnyPlan, { bend: B }>["plan"][];
-    return { links, joints, plans: of("side"), folds: of("fold"), pins: of("pin"), chains: of("chain"), rings: of("rings"), balls: of("ball") };
+    return { links, joints, plans: of("side"), folds: of("fold"), pins: of("pin"), chains: of("chain"), rings: of("rings"), balls: of("ball"), barrels: of("barrel") };
   } catch (error) {
     return { error: { code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") } };
   } finally {
@@ -2567,6 +2799,8 @@ export function flexiSizeRange(bend?: FlexiBend) {
       return { min: MIN_RING_SIZE, max: 40 };
     case "ball":
       return { min: 2 * MIN_BALL, max: 14 };
+    case "barrel":
+      return { min: 2 * MIN_BARREL, max: 10 };
     default:
       return { min: 2 * MIN_KNUCKLE, max: 2 * MAX_KNUCKLE };
   }
@@ -2583,6 +2817,8 @@ export function flexiNeeds(bend?: FlexiBend, foldStyle?: FlexiOptions["foldStyle
       return { width: MIN_RING_SIZE, height: MIN_RING_SIZE };
     case "ball":
       return { width: 11, height: 9 };
+    case "barrel":
+      return { width: 10, height: 7 };
     default:
       return { width: 12, height: 6 };
   }
