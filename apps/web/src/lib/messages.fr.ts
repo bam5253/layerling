@@ -838,6 +838,8 @@ export const MESSAGES_FR: Partial<Record<MessageKey, string>> = {
   "flexi.foldStyle.living": "Charnière film",
   "flexi.livingHint": "Une rainure en V jusqu’à une fine membrane (0,6 mm) à travers le corps, qui reste d’une pièce et plie là. Pour les corps trop étroits pour des charnons. Imprimez-la en PETG, TPU ou nylon : le PLA casse après quelques pliages.",
   "flexi.holdPose": "Garder la pose (plus ferme)",
+  "flexi.roundSeam": "Joint arrondi",
+  "flexi.roundSeamHint": "La coupe autour de l’articulation est un cercle autour du pivot, aussi large que le corps : l’écart reste un trait fin quand les maillons tournent, et le contour reste entier. Les articulations sont plus espacées.",
   "flexi.measured": "Là où vont les articulations, le corps fait au moins {width} mm de large et {height} mm de haut ; il faut environ {needWidth} × {needHeight} mm.",
   "flexi.fold": "Plier vers le haut et le bas jusqu’à",
   "flexi.helpFold": "Le corps est coupé en travers de sa longueur en bandes, avec à chaque coupe une charnière imprimée en place, si bien qu’une fois imprimées les bandes se plient vers le haut et vers le bas, comme un porte-clés flexi. Pose d’abord le corps à plat sur le plateau ; là où vont les charnières, il doit faire au moins environ 5 mm de haut et 12 mm de large.",

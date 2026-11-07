@@ -847,6 +847,8 @@ export const MESSAGES_DE: Record<MessageKey, string> = {
   "flexi.foldStyle.living": "Filmscharnier",
   "flexi.livingHint": "Eine V-Nut bis auf einen dünnen Steg (0,6 mm) quer durch den Körper, der in einem Stück bleibt und sich dort biegt. Für Körper, die für Knöchel zu schmal sind. Druck es mit PETG, TPU oder Nylon: PLA bricht nach wenigen Biegungen.",
   "flexi.holdPose": "Pose halten (steifer)",
+  "flexi.roundSeam": "Runde Fuge",
+  "flexi.roundSeamHint": "Der Schnitt am Gelenk ist ein Kreis um den Drehpunkt, so breit wie der Körper: Der Spalt bleibt eine feine Linie, wenn sich die Glieder drehen, und die Kontur bleibt geschlossen. Die Gelenke liegen weiter auseinander.",
   "flexi.measured": "Wo die Gelenke sitzen, ist der Körper mindestens {width} mm breit und {height} mm hoch; das braucht etwa {needWidth} × {needHeight} mm.",
   "flexi.fold": "Klappen nach oben und unten",
   "flexi.helpFold": "Der Körper wird quer zu seiner Länge in Streifen geteilt, und an jedem Schnitt entsteht ein Scharnier, das gleich mitgedruckt wird. Nach dem Druck klappen die Streifen nach oben und unten, wie bei einem Flexi-Schlüsselanhänger. Lege den Körper vorher flach auf die Platte; wo die Scharniere sitzen, sollte er mindestens etwa 5 mm hoch und 12 mm breit sein.",

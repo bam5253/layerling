@@ -685,6 +685,8 @@ export const MESSAGES_SL: Partial<Record<MessageKey, string>> = {
   "flexi.foldStyle.living": "Filmski tečaj",
   "flexi.livingHint": "Utor V do tanke opne (0,6 mm) čez telo, ki ostane v enem kosu in se tam upogne. Za telesa, preozka za členke. Natisni ga iz PETG, TPU ali najlona: PLA po nekaj upogibih poči.",
   "flexi.holdPose": "Drži pozo (bolj togo)",
+  "flexi.roundSeam": "Okrogel šiv",
+  "flexi.roundSeamHint": "Rez ob zgibu je krog okoli vrtišča, širok kot telo: reža ostane tanka črta, ko se členi vrtijo, in obris ostane cel. Zgibi so bolj narazen.",
   "flexi.measured": "Kjer so zgibi, je telo vsaj {width} mm široko in {height} mm visoko; potrebuje okoli {needWidth} × {needHeight} mm.",
   "flexi.fold": "Upogib gor in dol do",
   "flexi.helpFold": "Telo se prečno na dolžino razreže na trakove, pri vsakem rezu pa nastane tečaj, natisnjen kar na mestu, tako da se trakovi po tisku upogibajo gor in dol kot flexi obesek za ključe. Telo najprej položi ravno na ploščo; kjer bodo tečaji, naj bo vsaj približno 5 mm visoko in 12 mm široko.",

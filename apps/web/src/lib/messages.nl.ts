@@ -847,6 +847,8 @@ export const MESSAGES_NL: Record<MessageKey, string> = {
   "flexi.foldStyle.living": "Filmscharnier",
   "flexi.livingHint": "Een V-groef tot op een dun vlies (0,6 mm) dwars door het lichaam, dat uit één stuk blijft en daar buigt. Voor lichamen die te smal zijn voor knokkels. Print het met PETG, TPU of nylon: PLA breekt na een paar keer buigen.",
   "flexi.holdPose": "Houding vasthouden (stijver)",
+  "flexi.roundSeam": "Ronde naad",
+  "flexi.roundSeamHint": "De snede bij het scharnier is een cirkel om het draaipunt, zo breed als het lichaam: de spleet blijft een dunne lijn als de schakels draaien, en de omtrek blijft heel. De scharnieren liggen verder uit elkaar.",
   "flexi.measured": "Waar de scharnieren komen is het lichaam minstens {width} mm breed en {height} mm hoog; dit vraagt ongeveer {needWidth} × {needHeight} mm.",
   "flexi.fold": "Op en neer klappen tot",
   "flexi.helpFold": "Het lichaam wordt dwars op zijn lengte in stroken gesneden, met bij elke snede een scharnier dat meteen mee wordt geprint. Na het printen klappen de stroken op en neer, zoals bij een flexi-sleutelhanger. Leg het lichaam eerst plat op de plaat; waar de scharnieren komen, moet het minstens ongeveer 5 mm hoog en 12 mm breed zijn.",

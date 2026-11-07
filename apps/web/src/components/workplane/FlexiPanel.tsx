@@ -37,6 +37,8 @@ export type FlexiToolSettings = {
   /** Knuckles and pins: half the clearance at the pivot, so the links hold a pose. Folds: knuckles, or a living hinge. */
   holdPose: boolean;
   foldStyle: "knuckle" | "living";
+  /** Knuckles, pins and balls: the cut round the joint a circle about the pivot, so the seam stays a thin line as the links turn. */
+  roundSeam: boolean;
 };
 
 /** What the preview found for each joint, in the order of the joints along the body. */
@@ -299,6 +301,12 @@ export function FlexiPanel({
         <label className="edge-modifier-field offset-copy">
           <input type="checkbox" checked={settings.holdPose} disabled={busy} onChange={(event) => onChange({ holdPose: event.target.checked })} />
           <span>{t("flexi.holdPose")}</span>
+        </label>
+      ) : null}
+      {settings.bend === "side" || pin || ball ? (
+        <label className="edge-modifier-field offset-copy" title={t("flexi.roundSeamHint")}>
+          <input type="checkbox" checked={settings.roundSeam} disabled={busy} onChange={(event) => onChange({ roundSeam: event.target.checked })} />
+          <span>{t("flexi.roundSeam")}</span>
         </label>
       ) : null}
       {fold && !living ? (
