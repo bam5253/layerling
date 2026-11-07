@@ -7,7 +7,7 @@ import { buildMessage } from "@/lib/buildStamp";
 import type { AdapterOptions } from "@/lib/adapterOptions";
 import { checkClearance, type ClearanceOptions } from "@/lib/clearanceCheck";
 import { adapterForShapes } from "@/lib/adapterBody";
-import { articulateShapes, type FlexiLengthWorkspace, type FlexiOptions } from "@/lib/flexiJoints";
+import { articulateShapes, type FlexiLengthWorkspace, type FlexiOptions, previewFlexiShapes } from "@/lib/flexiJoints";
 import { lidForShapes, lidRoomsForShapes, lidTopForShapes, type LidOptions } from "@/lib/lidTool";
 import { analyseKeptMoldMaster, analyseMoldForShapes, forgetMoldMaster, moldForShapes, type MoldOptions } from "@/lib/moldTool";
 import { checkPrint, type PrintCheckOptions } from "@/lib/printCheck";
@@ -92,6 +92,9 @@ async function handleRequest(event: MessageEvent<GeometryWorkerRequest>) {
     } else if (request.task === "adapter") {
       const { targets, options } = args as { targets: WorkplaneShape[]; options: AdapterOptions };
       result = await adapterForShapes(targets, options);
+    } else if (request.task === "flexiPreview") {
+      const { targets, options } = args as { targets: WorkplaneShape[]; options: FlexiOptions };
+      result = await previewFlexiShapes(targets, options);
     } else if (request.task === "clearance") {
       const { source, options } = args as { source: WorkplaneShape[]; options: Partial<ClearanceOptions> };
       result = await checkClearance(source, options);

@@ -8,7 +8,7 @@ import { buildGroupedShapeFromSelection, exportSolidVolume, faceReadJoins, faceR
 import { packValue, packedTransfer, unpackValue } from "@/lib/geometryTransfer";
 import type { AdapterResult } from "@/lib/adapterBody";
 import type { AdapterOptions } from "@/lib/adapterOptions";
-import { articulateShapes, type FlexiLengthWorkspace, type FlexiOptions, type FlexiShapesResult } from "@/lib/flexiJoints";
+import { articulateShapes, type FlexiLengthWorkspace, type FlexiOptions, type FlexiShapesResult, previewFlexiShapes, type FlexiPreview } from "@/lib/flexiJoints";
 import { lidForShapes, lidRoomsForShapes, lidTopForShapes, type LidOptions, type LidShapeResult } from "@/lib/lidTool";
 import { analyseMoldForShapes, moldForShapes, type MoldAnalysisResult, type MoldOptions, type MoldShapeResult } from "@/lib/moldTool";
 import { checkPrint, type PrintCheckOptions, type PrintCheckResult } from "@/lib/printCheck";
@@ -429,6 +429,18 @@ export function articulateShapesOffThread(targets: readonly WorkplaneShape[], op
   const onPage = () => articulateShapes([...targets], options, workspace);
   if (containsText([...targets])) return runFallback(onPage, signal);
   return runGeometryTask<FlexiShapesResult>("flexi", { targets: [...targets], options, workspace }, onPage, () => ({ links: null, error: t("status.computeTimedOut") }), signal);
+}
+
+/**
+ * previewFlexiShapes (lib/flexiJoints.ts) off the page, quietly: where the Flexi panel's joints would go and whether each
+ * fits, while its numbers change. A preview the signal calls off never answers.
+ */
+export function previewFlexiShapesOffThread(targets: readonly WorkplaneShape[], options: FlexiOptions, signal?: AbortSignal): Promise<FlexiPreview> {
+  const onPage = () => previewFlexiShapes([...targets], options);
+  if (containsText([...targets])) return onPage();
+  return runGeometryTask<FlexiPreview>("flexiPreview", { targets: [...targets], options }, onPage, () => {
+    throw new Error(t("status.computeTimedOut"));
+  }, signal, true);
 }
 
 /**
