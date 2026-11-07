@@ -213,11 +213,11 @@ type WorkplaneViewportProps = {
   onSplitPositionChange?: (position: number) => void;
   /** The Flexi panel's joints, drawn on the body as planes across it, each with a handle to drag it along the body by. */
   flexiMarks?: FlexiMarks | null;
-  /** Dragging joint `index`'s handle: how far from the body's start it now lies, in mm; `done` once let go. */
+  /** Dragging the handle of a joint of cut `index`: how far from the body's start the cut now lies, in mm; `done` once let go. */
   onFlexiJointMove?: (index: number, at: number, done: boolean) => void;
   /** The bodies a click adds a joint to (while the joints are placed by hand), and where on them it was clicked. */
   flexiPlaceIds?: readonly string[] | null;
-  onFlexiJointAdd?: (point: [number, number, number]) => void;
+  onFlexiJointAdd?: (point: [number, number, number], shift: boolean) => void;
   /** The next click on a face sets the split plane there; a blue plane follows the faces under the pointer. */
   splitSurfacePick?: boolean;
   onSplitSurfacePick?: (point: [number, number, number], normal: [number, number, number]) => void;
@@ -3054,7 +3054,7 @@ export function WorkplaneViewport({
   flexiPlaceIdsRef.current = flexiPlaceIds;
   const onFlexiJointAddRef = useRef(onFlexiJointAdd);
   onFlexiJointAddRef.current = onFlexiJointAdd;
-  const flexiDragRef = useRef<{ pointerId: number; index: number; axisOrigin: THREE.Vector3; axisNormal: THREE.Vector3; startParameter: number; startAt: number; at: number } | null>(null);
+  const flexiDragRef = useRef<{ pointerId: number; index: number; cut: number; axisOrigin: THREE.Vector3; axisNormal: THREE.Vector3; startParameter: number; startAt: number; at: number } | null>(null);
   // The joint whose handle is under the pointer or dragged, and which of the two.
   const [flexiHandle, setFlexiHandle] = useState<{ index: number; drag: boolean } | null>(null);
   const perfRef = useRef({
@@ -8311,7 +8311,7 @@ export function WorkplaneViewport({
           if (startParameter !== null) {
             event.preventDefault();
             capturePointer(event.currentTarget, event.pointerId);
-            flexiDragRef.current = { pointerId: event.pointerId, index, axisOrigin, axisNormal, startParameter, startAt: mark.at, at: mark.at };
+            flexiDragRef.current = { pointerId: event.pointerId, index, cut: mark.cut, axisOrigin, axisNormal, startParameter, startAt: mark.at, at: mark.at };
             setFlexiHandle({ index, drag: true });
             state.controls.enabled = false;
             onInteractionActiveChange?.(true);
@@ -8325,7 +8325,7 @@ export function WorkplaneViewport({
           const shapeId = hit?.object.userData.shapeId;
           if (hit && typeof shapeId === "string" && placeIds.includes(shapeId)) {
             event.preventDefault();
-            onFlexiJointAddRef.current?.([hit.point.x, hit.point.y, hit.point.z]);
+            onFlexiJointAddRef.current?.([hit.point.x, hit.point.y, hit.point.z], event.shiftKey);
             return;
           }
         }
@@ -8982,7 +8982,7 @@ export function WorkplaneViewport({
           const at = Math.round((drag.startAt + parameter - drag.startParameter) * 2) / 2;
           if (at !== drag.at) {
             drag.at = at;
-            onFlexiJointMoveRef.current?.(drag.index, at, false);
+            onFlexiJointMoveRef.current?.(drag.cut, at, false);
           }
           return;
         }
@@ -9573,7 +9573,7 @@ export function WorkplaneViewport({
         setFlexiHandle(state && pickFlexiHandle(state, event.clientX, event.clientY) === flexiDrag.index ? { index: flexiDrag.index, drag: false } : null);
         if (state) state.controls.enabled = true;
         onInteractionActiveChange?.(false);
-        onFlexiJointMoveRef.current?.(flexiDrag.index, flexiDrag.at, true);
+        onFlexiJointMoveRef.current?.(flexiDrag.cut, flexiDrag.at, true);
         return;
       }
       const splitDrag = splitDragRef.current;

@@ -1214,6 +1214,27 @@ export type SketchPose = {
  * hier steht nur, was das Backen ueberschrieben hat. Zusammen reicht das, um
  * den Koerper auf Wunsch neu zu bauen, wieder zu drehen und wieder zu backen.
  */
+/** The bundle's place when it was made: the recipe's bodies follow it when it is only moved (not turned, mirrored or scaled). */
+export type FlexiSourceAnchor = {
+  x: number;
+  z: number;
+  elevation: number;
+  rotation: number;
+  rotationX: number;
+  rotationZ: number;
+  width: number;
+  depth: number;
+  height: number;
+  mirrored: boolean;
+};
+
+export type FlexiSource = {
+  /** The Flexi panel's settings (FlexiToolSettings), plain values. */
+  settings: Record<string, unknown>;
+  before: WorkplaneShape[];
+  anchor: FlexiSourceAnchor;
+};
+
 export type ParametricSource = {
   kind: ShapeKind;
   width: number;
@@ -2186,6 +2207,11 @@ export type WorkplaneShape = {
     opacity?: number;
   };
   parametricSource?: ParametricSource;
+  /**
+   * A flexi bundle's recipe: the bodies it was cut from (as they were, where they were), the Flexi panel's settings,
+   * and where the bundle was then, so the panel can open on it again and make the links anew.
+   */
+  flexiSource?: FlexiSource;
   sketchProfile?: SketchProfile;
   sketchOperation?: SketchOperation;
   sketchRevolve?: SketchRevolveSettings;

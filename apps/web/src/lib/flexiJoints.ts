@@ -50,7 +50,7 @@ import type { WorkplaneShape } from "@/types/layerling";
 export type FlexiAxis = "x" | "z";
 
 /** Which way the links move: to the sides on a knuckle or a pin, in the plate's plane; up and down, folding about the cut; or both, hanging together like a chain or on rings. */
-export type FlexiBend = "side" | "fold" | "pin" | "chain" | "rings";
+export type FlexiBend = "side" | "fold" | "pin" | "chain" | "rings" | "ball";
 
 /**
  * How many joints (left out: as many as the body's length and width suggest), the clearance and the swing to either side,
@@ -68,6 +68,29 @@ export type FlexiOptions = {
   joints?: number;
   /** Joints placed by hand, in place of `joints`, `start` and `end`. */
   cuts?: FlexiCut[];
+  /** Every cut turned to cross its part of the body where it is narrowest: across a curving tail, a leg off to the side. */
+  follow?: boolean;
+  /** Ring links' shape: round rings (the flat ones need supports), or square links standing at 45 degrees with a diamond section, which print without. */
+  ringShape?: FlexiRingShape;
+  /**
+   * The swing the other way, in degrees, when it differs from `swing`: `swing` is then to the left (looking from the
+   * body's start along the axis) or up, this to the right or down; 0 lets the links move one way only. Knuckles, pins and
+   * folds only.
+   */
+  swingOther?: number;
+  /** Folding hinges with their axis at the body's top, so the bands fold up flat onto each other (180 degrees) and not down. */
+  foldFlat?: boolean;
+  /**
+   * Knuckles and pins: the clearance at the pivot itself (the knuckle in its socket, the eye between the tongues) half
+   * as wide, so the links turn stiffly and stay where they are put, as a figure that holds its pose. The gaps elsewhere
+   * keep the clearance.
+   */
+  holdPose?: boolean;
+  /**
+   * Folds: knuckle hinges (links apart), or living hinges: a V groove from the top down to a thin web across the body,
+   * which stays one piece and bends there. For bodies too narrow for knuckles; print with a tough or flexible filament.
+   */
+  foldStyle?: "knuckle" | "living";
   clearance: number;
   swing: number;
   size?: number;
@@ -75,13 +98,17 @@ export type FlexiOptions = {
   end?: number;
 };
 
+export type FlexiRingShape = "round" | "diamond";
+
 /**
  * A joint placed by hand: how far from the body's start along the axis it lies, in mm, and its own way of bending (left
- * out: the options' bend), so one body can have links like a chain down its middle and pins at its legs.
+ * out: the options' bend), so one body can have links like a chain down its middle and pins at its legs. `across` (mm to
+ * the side, in the body's frame) puts it only in the part of the body there, a leg say, instead of in every part the cut
+ * crosses; `angle` (degrees, -90 to 90) turns the cut from straight across, instead of following the body or not.
  */
-export type FlexiCut = { at: number; bend?: FlexiBend };
+export type FlexiCut = { at: number; bend?: FlexiBend; across?: number; angle?: number };
 
-const FLEXI_BENDS: readonly FlexiBend[] = ["side", "fold", "pin", "chain", "rings"];
+const FLEXI_BENDS: readonly FlexiBend[] = ["side", "fold", "pin", "chain", "rings", "ball"];
 
 /** A way of bending as the panel or the AI names it, or null. */
 export function flexiBendOf(value: unknown): FlexiBend | null {
@@ -129,12 +156,14 @@ function clamp(value: number, min: number, max: number) {
 /** The largest swing (or fold) a way of bending allows, in degrees. */
 export function flexiMaxSwing(bend?: FlexiBend) {
   if (bend === "rings") return MAX_FLEXI_RINGS_SWING;
+  if (bend === "ball") return MAX_FLEXI_BALL_SWING;
   return bend === "fold" ? MAX_FLEXI_FOLD : bend === "pin" ? MAX_FLEXI_PIN_SWING : bend === "chain" ? MAX_FLEXI_CHAIN_SWING : MAX_FLEXI_SWING;
 }
 
 /** The swing (or fold) a way of bending starts with, in degrees. */
 export function flexiDefaultSwing(bend?: FlexiBend) {
   if (bend === "rings") return DEFAULT_FLEXI_RINGS_SWING;
+  if (bend === "ball") return DEFAULT_FLEXI_BALL_SWING;
   return bend === "fold" ? DEFAULT_FLEXI_FOLD : bend === "pin" ? DEFAULT_FLEXI_PIN_SWING : bend === "chain" ? DEFAULT_FLEXI_CHAIN_SWING : FLEXI_DEFAULTS.swing;
 }
 
@@ -158,15 +187,31 @@ export function normalizeFlexiOptions(value?: Partial<Record<keyof FlexiOptions,
   } else if (bend === "rings") {
     result.bend = "rings";
     result.swing = DEFAULT_FLEXI_RINGS_SWING;
+  } else if (bend === "ball") {
+    result.bend = "ball";
+    result.swing = DEFAULT_FLEXI_BALL_SWING;
   }
   const joints = finiteNumber(value?.joints);
   if (joints !== null && joints >= 1) result.joints = clamp(Math.round(joints), 1, MAX_FLEXI_JOINTS);
   const clearance = finiteNumber(value?.clearance);
   if (clearance !== null) result.clearance = clamp(clearance, MIN_FLEXI_CLEARANCE, MAX_FLEXI_CLEARANCE);
   const swing = finiteNumber(value?.swing);
-  if (swing !== null) result.swing = clamp(swing, MIN_FLEXI_SWING, flexiMaxSwing(result.bend));
+  const other = finiteNumber(value?.swingOther);
+  const oneWay = other !== null && (result.bend === undefined || result.bend === "side" || result.bend === "pin" || result.bend === "fold");
+  if (swing !== null) result.swing = clamp(swing, oneWay ? 0 : MIN_FLEXI_SWING, flexiMaxSwing(result.bend));
+  if (oneWay) {
+    result.swingOther = clamp(other, 0, flexiMaxSwing(result.bend));
+    // At least one way must move.
+    if (Math.max(result.swing, result.swingOther) < MIN_FLEXI_SWING) result.swing = MIN_FLEXI_SWING;
+  }
+  if (value?.foldFlat === true || value?.foldFlat === "true") result.foldFlat = true;
+  if (value?.holdPose === true || value?.holdPose === "true") result.holdPose = true;
+  if (value?.foldStyle === "living") result.foldStyle = "living";
   const size = finiteNumber(value?.size);
-  if (size !== null && size > 0) result.size = clamp(size, 2 * MIN_KNUCKLE, 2 * MAX_KNUCKLE);
+  if (size !== null && size > 0) {
+    const range = flexiSizeRange(result.bend);
+    result.size = clamp(size, range.min, range.max);
+  }
   const start = finiteNumber(value?.start);
   if (start !== null && start > 0) result.start = start;
   const end = finiteNumber(value?.end);
@@ -177,19 +222,31 @@ export function normalizeFlexiOptions(value?: Partial<Record<keyof FlexiOptions,
         const record = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : { at: entry };
         const at = finiteNumber(record.at);
         const own = flexiBendOf(record.bend);
-        return at === null ? null : { at, ...(own && own !== (result.bend ?? "side") ? { bend: own } : {}) };
+        const across = finiteNumber(record.across);
+        const angle = finiteNumber(record.angle);
+        return at === null
+          ? null
+          : {
+              at,
+              ...(own && own !== (result.bend ?? "side") ? { bend: own } : {}),
+              ...(across !== null ? { across } : {}),
+              ...(angle !== null ? { angle: clamp(angle, -FOLLOW_RANGE, FOLLOW_RANGE) } : {}),
+            };
       })
       .filter((cut): cut is FlexiCut => cut !== null)
       .sort((a, b) => a.at - b.at)
       .slice(0, MAX_FLEXI_JOINTS);
     if (cuts.length) result.cuts = cuts;
   }
+  if (value?.follow === true || value?.follow === "true") result.follow = true;
+  if (value?.ringShape === "diamond" || value?.ringShape === "round") result.ringShape = value.ringShape;
   return result;
 }
 
 /** The options one joint is made with: its own way of bending, the swing kept within what that allows, the size only for the main way. */
 export function flexiCutOptions(options: FlexiOptions, bend: FlexiBend): FlexiOptions {
-  if (bend === (options.bend ?? "side")) return { ...options, bend };
+  // A joint is built for the larger way of two; planOne then opens each side by its own.
+  if (bend === (options.bend ?? "side")) return { ...options, bend, swing: options.swingOther !== undefined ? Math.max(options.swing, options.swingOther, MIN_FLEXI_SWING) : options.swing };
   return { ...options, bend, size: undefined, swing: clamp(options.swing, MIN_FLEXI_SWING, flexiMaxSwing(bend)) };
 }
 
@@ -230,6 +287,10 @@ export type FlexiJointPlan = {
   swing: number;
   /** Half the body's width across the cut, from v (the V opens over all of it). */
   halfWidth: number;
+  /** The swing to the left and to the right (radians), when they differ; otherwise `swing` both ways. */
+  spread?: [number, number];
+  /** The clearance at the pivot, when it is narrower than elsewhere to hold a pose (holdPose). */
+  pivot?: number;
 };
 
 /** The heights of a knuckle `knuckle` wide in a body `height` high: how high each cone is, and its radius at foot and top. */
@@ -301,6 +362,7 @@ export type FlexiError =
   | { code: "foldTooThin"; joint: number; value: number; need: number }
   | { code: "foldTwoParts"; joint: number }
   | { code: "outside"; joint: number }
+  | { code: "fused"; joint: number }
   | { code: "loose"; joint: number; value: number; from: number; to: number };
 
 type Frame = { along: [number, number, number]; side: [number, number, number] };
@@ -452,6 +514,22 @@ function knuckleColumn(runtime: ManifoldToplevel, plan: FlexiJointPlan, grow: nu
   return solid;
 }
 
+/** The V's half openings to the left (+v, or up) and the right (-v, or down), radians: half of each way's swing. */
+function vEdges(swing: number, spread?: [number, number]): [number, number] {
+  return spread ? [spread[0] / 2, spread[1] / 2] : [swing / 2, swing / 2];
+}
+
+/**
+ * A side of a V cut as a polygon in a plane, from `apex`: the link after the cut (towards +1) has the side between the
+ * rays leaving the axis by the right half opening below and the left half opening above; the link before it (-1) the
+ * mirror. A straight cut is a V opened by nothing.
+ */
+function sectorOutline(apex: [number, number], towards: 1 | -1, left: number, right: number, far: number): [number, number][] {
+  const ray = (angle: number): [number, number] => [apex[0] + far * Math.cos(angle), apex[1] + far * Math.sin(angle)];
+  if (towards === 1) return [apex, ray(-Math.PI / 2 + right), ray(0), ray(Math.PI / 2 - left)];
+  return [apex, ray(Math.PI / 2 + left), ray(Math.PI), ray((3 * Math.PI) / 2 - right)];
+}
+
 /**
  * The two sides of a joint: what the link before it (A, towards -u) and the link after it (B) may have there. A has its
  * side of the V beyond the socket's ring, the knuckle and the neck; B its side of the V, the ring round the socket open
@@ -469,8 +547,10 @@ function jointSides(runtime: ManifoldToplevel, plan: FlexiJointPlan, clearance: 
   const ray = (from: [number, number], angle: number, length: number): [number, number] => [from[0] + length * Math.cos(angle), from[1] + length * Math.sin(angle)];
   const sector = (apex: [number, number], middle: number, spread: number, length: number) => prism(runtime, [apex, ray(apex, middle - spread, length), ray(apex, middle, length), ray(apex, middle + spread, length)], low, high, created);
   const pivot: [number, number] = [plan.u, plan.v];
+  const [left, right] = vEdges(plan.swing, plan.spread);
+  const sideOf = (apex: [number, number], towards: 1 | -1) => prism(runtime, sectorOutline(apex, towards, left, right, far), low, high, created);
 
-  const sideA = sector([plan.u - shift, plan.v], Math.PI, half, far);
+  const sideA = sideOf([plan.u - shift, plan.v], -1);
   const clear = track(runtime.CrossSection.circle(plan.ring + clearance, 96));
   const clearRaised = track(clear.extrude(high - low));
   const clearColumn = track(clearRaised.translate([plan.u, plan.v, low]));
@@ -480,13 +560,13 @@ function jointSides(runtime: ManifoldToplevel, plan: FlexiJointPlan, clearance: 
   const neck = prism(runtime, [[plan.u - reach, plan.v - plan.neck], [plan.u, plan.v - plan.neck], [plan.u, plan.v + plan.neck], [plan.u - reach, plan.v + plan.neck]], low, high, created);
   const a = track(runtime.Manifold.union([outerA, knuckle, neck]));
 
-  const sideB = sector([plan.u + shift, plan.v], 0, half, far);
+  const sideB = sideOf([plan.u + shift, plan.v], 1);
   const disc = track(runtime.CrossSection.circle(plan.ring, 96));
   const ringRaised = track(disc.extrude(high - low));
   const ringColumn = track(ringRaised.translate([plan.u, plan.v, low]));
   const opening = sector(pivot, Math.PI, plan.opening, 2 * plan.ring + 2);
   const ring = track(ringColumn.subtract(opening));
-  const socket = knuckleColumn(runtime, plan, coneGap(clearance), low, high, created);
+  const socket = knuckleColumn(runtime, plan, coneGap(plan.pivot ?? clearance), low, high, created);
   const joined = track(runtime.Manifold.union([sideB, ring]));
   const b = track(joined.subtract(socket));
   return { a, b };
@@ -508,6 +588,13 @@ export type FlexiFoldPlan = {
   bounds: number[];
   /** How far the links fold up and down (radians). */
   swing: number;
+  /** How far up and down (radians), when they differ; otherwise `swing` both ways. */
+  spread?: [number, number];
+  /** The axis at the body's top, so the bands fold up flat onto each other and not down. */
+  flat?: boolean;
+  /** A living hinge: no knuckles, a groove down to a web `web` thick, the body one piece across it. */
+  living?: boolean;
+  web?: number;
 };
 
 /** The flat foot and top a folding knuckle keeps where it meets the plate and the body's top, as a share of the body's height. */
@@ -573,7 +660,8 @@ export function flexiFoldBounds(from: number, to: number, knuckleWidth: number) 
 
 /** How far apart two folding hinges must be, so that neither one's knuckles nor V reaches into the other's cut. */
 function flexiFoldSpacing(previous: FlexiFoldPlan, next: FlexiFoldPlan, clearance: number) {
-  const lean = Math.max(previous.top - previous.bottom, next.top - next.bottom) * Math.tan(Math.max(previous.swing, next.swing) / 2);
+  // A hinge folding flat has a straight cut, no V.
+  const lean = previous.flat || next.flat ? 0 : Math.max(previous.top - previous.bottom, next.top - next.bottom) * Math.tan(Math.max(previous.swing, next.swing) / 2);
   return previous.radius + next.radius + 2 * clearance + 0.5 + lean;
 }
 
@@ -581,6 +669,10 @@ function flexiFoldSpacing(previous: FlexiFoldPlan, next: FlexiFoldPlan, clearanc
  * The folding hinges for a body in the joint frame: each sized to the body's height at its cut, with its knuckles across
  * the width the body has there (the narrowest of where the knuckles reach to either side); or why they do not fit.
  */
+/** A living hinge's web, about two layers, and half its groove's width at the web, in mm. */
+const LIVING_WEB = 0.6;
+const LIVING_SLOT = 0.3;
+
 function planFolds(runtime: ManifoldToplevel, body: ManifoldSolid, positions: readonly number[], options: FlexiOptions, created: { delete?: () => void }[]): FlexiFoldPlan[] | FlexiError {
   const alongUp = body.transform(ALONG_UP);
   created.push(alongUp);
@@ -592,7 +684,16 @@ function planFolds(runtime: ManifoldToplevel, body: ManifoldSolid, positions: re
     // the other would come loose.
     if (site.parts > 1) return { code: "foldTwoParts", joint: index + 1 };
     const height = site.top - site.bottom;
-    const tall = flexiFoldProfile(height, options.clearance);
+    if (options.foldStyle === "living") {
+      if (height < LIVING_WEB + 1) return { code: "tooFlat", joint: index + 1, value: height };
+      const plan: FlexiFoldPlan = { u, w: site.bottom + LIVING_WEB, bottom: site.bottom, top: site.top, radius: LIVING_SLOT, pin: 0, tip: 0, reach: 0, bounds: [], swing: (options.swing * Math.PI) / 180, living: true, web: LIVING_WEB };
+      const previous = plans[plans.length - 1];
+      if (previous && plan.u - previous.u < flexiFoldSpacing(previous, plan, options.clearance)) return { code: "tooClose", joint: index + 1, value: flexiFoldSpacing(previous, plan, options.clearance) };
+      plans.push(plan);
+      continue;
+    }
+    // Folding flat, the axis lies on the top: the knuckles stand half out of the body, so they are a little smaller.
+    const tall = flexiFoldProfile(options.foldFlat ? 0.8 * height : height, options.clearance);
     if (!tall) return { code: "tooFlat", joint: index + 1, value: height };
     let from = site.v - site.halfWidth;
     let to = site.v + site.halfWidth;
@@ -609,7 +710,9 @@ function planFolds(runtime: ManifoldToplevel, body: ManifoldSolid, positions: re
     const profile = flexiFoldFit(tall, to - from, options.clearance);
     const bounds = profile ? flexiFoldBounds(from, to, flexiFoldKnuckleWidth(profile.reach, options.clearance)) : null;
     if (!profile || !bounds) return { code: "foldTooThin", joint: index + 1, value: to - from, need: flexiFoldMinimumWidth(options.clearance) };
-    const plan: FlexiFoldPlan = { u, w: (site.bottom + site.top) / 2, bottom: site.bottom, top: site.top, ...profile, bounds, swing: (options.swing * Math.PI) / 180 };
+    const plan: FlexiFoldPlan = options.foldFlat
+      ? { u, w: site.top, bottom: site.bottom, top: site.top, ...profile, bounds, swing: Math.PI, spread: [Math.PI, 0], flat: true }
+      : { u, w: (site.bottom + site.top) / 2, bottom: site.bottom, top: site.top, ...profile, bounds, swing: (options.swing * Math.PI) / 180 };
     const previous = plans[plans.length - 1];
     if (previous && plan.u - previous.u < flexiFoldSpacing(previous, plan, options.clearance)) {
       return { code: "tooClose", joint: index + 1, value: flexiFoldSpacing(previous, plan, options.clearance) };
@@ -632,6 +735,21 @@ function foldSides(runtime: ManifoldToplevel, plan: FlexiFoldPlan, clearance: nu
     created.push(value);
     return value;
   };
+  if (plan.living) {
+    // The groove: open upwards by the fold (folding up closes it), from a slot at the web to above the body. Both sides
+    // keep the web, so the body stays one piece there.
+    const web = plan.w;
+    const up = (plan.spread ? plan.spread[0] : plan.swing) / 2;
+    const rise = high + 1 - web;
+    const groove: [number, number][] = [[plan.u - plan.radius, web], [plan.u + plan.radius, web], [plan.u + plan.radius + rise * Math.tan(up), high + 1], [plan.u - plan.radius - rise * Math.tan(up), high + 1]];
+    const shape = track(runtime.CrossSection.ofPolygons([groove]));
+    const cut = track(track(shape.extrude(2 * far)).transform(SIDE_VIEW).translate([0, far, 0]));
+    const half = (from: number, to: number) => {
+      const section = track(runtime.CrossSection.ofPolygons([[[from, low - 1], [to, low - 1], [to, high + 2], [from, high + 2]]]));
+      return track(track(section.extrude(2 * far)).transform(SIDE_VIEW).translate([0, far, 0]));
+    };
+    return { a: track(half(plan.u - far, plan.u).subtract(cut)), b: track(half(plan.u, plan.u + far).subtract(cut)) };
+  }
   /** A section of the side view (u, w) stood across the body from v0 to v1. */
   const across = (polygon: [number, number][], v0: number, v1: number) => {
     const section = track(runtime.CrossSection.ofPolygons([polygon]));
@@ -646,15 +764,22 @@ function foldSides(runtime: ManifoldToplevel, plan: FlexiFoldPlan, clearance: nu
   const half = Math.PI / 2 - plan.swing / 2;
   const shift = clearance / 2 / Math.sin(half);
   const ray = (from: [number, number], angle: number): [number, number] => [from[0] + far * Math.cos(angle), from[1] + far * Math.sin(angle)];
-  const wedge = (apex: [number, number], middle: number) => across([apex, ray(apex, middle - half), ray(apex, middle), ray(apex, middle + half)], -far, far);
-  const sideA = wedge([plan.u - shift, plan.w], Math.PI);
-  const sideB = wedge([plan.u + shift, plan.w], 0);
+  const [up, down] = vEdges(plan.swing, plan.spread);
+  // Folding flat the cut is straight: the bands meet face to face, each half the clearance off the axis.
+  const apexShift = plan.flat ? clearance / 2 : shift;
+  const sideA = across(sectorOutline([plan.u - apexShift, plan.w], -1, plan.flat ? 0 : up, plan.flat ? 0 : down, far), -far, far);
+  const sideB = across(sectorOutline([plan.u + apexShift, plan.w], 1, plan.flat ? 0 : up, plan.flat ? 0 : down, far), -far, far);
   const clear = rod(-far, far, plan.radius + clearance, plan.radius + clearance);
-  const box = (v0: number, v1: number) => across([[plan.u - far, low], [plan.u + far, low], [plan.u + far, high], [plan.u - far, high]], v0, v1);
+  // Folding flat the knuckles stand out of the body's top, so they are kept above it too.
+  const ceiling = plan.flat ? Math.max(high, plan.w + plan.radius + 1) : high;
+  const box = (v0: number, v1: number) => across([[plan.u - far, low], [plan.u + far, low], [plan.u + far, ceiling], [plan.u - far, ceiling]], v0, v1);
 
   const edges = [-far, ...plan.bounds, far];
   const knucklesA: ManifoldSolid[] = [];
   const knucklesB: ManifoldSolid[] = [];
+  // The knuckles' round parts alone, for what stands out above the body when folding flat.
+  const rodsA: ManifoldSolid[] = [];
+  const rodsB: ManifoldSolid[] = [];
   const pins: ManifoldSolid[] = [];
   const sockets: ManifoldSolid[] = [];
   const gap = coneGap(clearance);
@@ -662,8 +787,10 @@ function foldSides(runtime: ManifoldToplevel, plan: FlexiFoldPlan, clearance: nu
     const v0 = index === 0 ? edges[index] : edges[index] + clearance / 2;
     const v1 = index + 2 === edges.length ? edges[index + 1] : edges[index + 1] - clearance / 2;
     const ownSide = index % 2 === 0 ? sideA : sideB;
-    const knuckle = track(track(runtime.Manifold.union([ownSide, rod(v0, v1, plan.radius, plan.radius)])).intersect(box(v0, v1)));
+    const rodPart = rod(v0, v1, plan.radius, plan.radius);
+    const knuckle = track(track(runtime.Manifold.union([ownSide, rodPart])).intersect(box(v0, v1)));
     (index % 2 === 0 ? knucklesA : knucklesB).push(knuckle);
+    (index % 2 === 0 ? rodsA : rodsB).push(rodPart);
   }
   // At every meeting the A knuckle's cone crosses the gap and reaches into the B knuckle, which has its socket.
   plan.bounds.forEach((bound, index) => {
@@ -678,7 +805,12 @@ function foldSides(runtime: ManifoldToplevel, plan: FlexiFoldPlan, clearance: nu
   const a = track(runtime.Manifold.union([outerA, ...knucklesA, ...pins]));
   const joinedB = track(runtime.Manifold.union([outerB, ...knucklesB]));
   const b = track(joinedB.subtract(track(runtime.Manifold.union(sockets))));
-  return { a, b };
+  if (!plan.flat) return { a, b };
+  // What of the knuckles stands out above the body is added to each link.
+  const above = track(across([[plan.u - plan.radius - 1, plan.top - 0.01], [plan.u + plan.radius + 1, plan.top - 0.01], [plan.u + plan.radius + 1, ceiling], [plan.u - plan.radius - 1, ceiling]], -far, far));
+  const addA = track(track(runtime.Manifold.union([...rodsA, ...pins])).intersect(above));
+  const addB = track(track(track(runtime.Manifold.union(rodsB)).subtract(track(runtime.Manifold.union(sockets)))).intersect(above));
+  return { a, b, addA, addB };
 }
 
 /** One pin joint (an eye and a clevis) as it is built. */
@@ -696,6 +828,10 @@ export type FlexiPinPlan = {
   ring: number;
   /** The swing to either side (radians). */
   swing: number;
+  /** The swing to the left and to the right (radians), when they differ; otherwise `swing` both ways. */
+  spread?: [number, number];
+  /** The clearance at the pivot, when it is narrower than elsewhere to hold a pose (holdPose). */
+  pivot?: number;
 };
 
 /** The eye's radius when none is asked for, and the smallest and largest it may be, in mm. */
@@ -804,14 +940,16 @@ function pinSides(runtime: ManifoldToplevel, plan: FlexiPinPlan, clearance: numb
   const lowerTop = plan.bottom + plan.tongue;
   const upperBottom = plan.top - plan.tongue;
 
-  const sideA = sector([plan.u - shift, plan.v], Math.PI);
-  const sideB = sector([plan.u + shift, plan.v], 0);
+  const [left, right] = vEdges(plan.swing, plan.spread);
+  const sideA = prism(runtime, sectorOutline([plan.u - shift, plan.v], -1, left, right, far), low, high, created);
+  const sideB = prism(runtime, sectorOutline([plan.u + shift, plan.v], 1, left, right, far), low, high, created);
   const clear = column(plan.ring, low, high);
   const disc = column(plan.eye, low, high);
 
   const outerA = track(sideA.subtract(clear));
-  const window = column(plan.post + clearance, low, high);
-  const eyeBand = slab(lowerTop + clearance, upperBottom - clearance);
+  const pivot = plan.pivot ?? clearance;
+  const window = column(plan.post + pivot, low, high);
+  const eyeBand = slab(lowerTop + pivot, upperBottom - pivot);
   const eye = track(track(track(runtime.Manifold.union([sideA, disc])).intersect(eyeBand)).subtract(window));
   const a = track(runtime.Manifold.union([outerA, eye]));
 
@@ -1049,6 +1187,9 @@ function chainSides(runtime: ManifoldToplevel, plan: FlexiChainPlan, clearance: 
   const turns = Math.max(2, Math.ceil((2 * degrees) / 5));
   const bores = Array.from({ length: turns + 1 }, (_, index) => track(bore.rotate([0, 0, -degrees + (2 * degrees * index) / turns])));
   const pieces = bores.slice(1).map((next, index) => track(runtime.Manifold.hull([bores[index], next])));
+  // A little twist about the body's axis: the crossbar tilts in the tunnel, so it is widened for that too. The tongue's
+  // ball and the arms beside it stay as far apart however they turn about the axis, and the cut is a cone about it.
+  pieces.push(track(runtime.Manifold.hull([track(bore.rotate([-CHAIN_TWIST, 0, 0])), bore, track(bore.rotate([CHAIN_TWIST, 0, 0]))])));
   const tunnel = track(union(pieces).translate([plan.u, plan.v, plan.w]));
   const a = track(union([outerA, tongue, neck]).subtract(tunnel));
 
@@ -1069,6 +1210,9 @@ function chainSides(runtime: ManifoldToplevel, plan: FlexiChainPlan, clearance: 
   const b = union([outerB, arms, bar]);
   return { a, b };
 }
+
+/** How far links like a chain twist about the body's axis either way, in degrees: a little, so a body hangs naturally. */
+export const CHAIN_TWIST = 8;
 
 /**
  * How many chain-link joints a body `length` long and `width` wide gets when none are asked for: as many as leave links
@@ -1102,6 +1246,8 @@ export type FlexiRingPlan = {
   embed: number;
   /** How far the bodies turn before they meet (radians). */
   swing: number;
+  /** Round rings, or square links at 45 degrees (then `radius` is how far each leg lies from the rings' middle line). */
+  shape: FlexiRingShape;
 };
 
 /** How far ring links turn at most, and by default, in degrees. */
@@ -1130,6 +1276,24 @@ export function flexiRingMeasures(size: number, clearance: number, swingDegrees:
   return { tube, radius, gap, embed, swing };
 }
 
+/**
+ * The measures of a pair of square links `size` across standing at 45 degrees, for printing without supports: the
+ * diamond tube's half width (a seventh of the size), how far each leg lies from the links' middle line, and how far
+ * apart the bodies' ends stay, so the two links hang with a tube's thickness of play. Null when they would be too small
+ * to clear each other.
+ */
+export function flexiDiamondRingMeasures(size: number, clearance: number, swingDegrees: number) {
+  if (size < MIN_RING_SIZE - 1e-9) return null;
+  const tube = clamp(size / 7, 1.2, MAX_RING_TUBE);
+  const radius = (size - 2 * tube) / Math.SQRT2;
+  // A link's corner passes through the other link a leg's distance from each of its legs.
+  if (radius - Math.SQRT2 * tube < clearance + 0.3) return null;
+  const gap = 5 * tube + 4 * clearance + 0.4;
+  const swing = (clamp(swingDegrees, MIN_FLEXI_SWING, MAX_FLEXI_RINGS_SWING) * Math.PI) / 180;
+  const embed = radius * Math.tan(swing / 2) + 2 * tube + 0.5;
+  return { tube, radius, gap, embed, swing };
+}
+
 /** How far apart two pairs of rings must be: each one's gap and the legs of both reaching into the link between them. */
 function flexiRingSpacing(previous: FlexiRingPlan, next: FlexiRingPlan) {
   return previous.gap / 2 + next.gap / 2 + previous.embed + next.embed + 1;
@@ -1151,18 +1315,28 @@ function planRings(runtime: ManifoldToplevel, body: ManifoldSolid, positions: re
     if (2 * site.halfWidth - 0.6 < MIN_RING_SIZE) return { code: "tooThin", joint: index + 1, value: 2 * site.halfWidth };
     let size = Math.min(options.size ?? Infinity, height, 2 * site.halfWidth - 0.6);
     let plan: FlexiRingPlan | null = null;
+    const shape = options.ringShape ?? "round";
     while (size >= MIN_RING_SIZE - 1e-9) {
-      const measures = flexiRingMeasures(size, options.clearance, options.swing);
+      const measures = shape === "diamond" ? flexiDiamondRingMeasures(size, options.clearance, options.swing) : flexiRingMeasures(size, options.clearance, options.swing);
       if (!measures) break;
-      const w = site.bottom + size / 2;
+      // Square links stand with their lower legs on the body's floor; round ones in the middle of their size.
+      const offset = measures.radius / Math.SQRT2;
+      const w = shape === "diamond" ? site.bottom + measures.tube + offset : site.bottom + size / 2;
       // Where each leg goes into its body, the body must be there round it.
       const reach = measures.gap / 2 + measures.embed - measures.tube;
-      const ends: [number, number, number][] = [
-        [u - reach, site.v - measures.radius, w],
-        [u - reach, site.v + measures.radius, w],
-        [u + reach, site.v, w - measures.radius],
-        [u + reach, site.v, w + measures.radius],
-      ];
+      const ends: [number, number, number][] = shape === "diamond"
+        ? [
+            [u - reach, site.v - offset, w - offset],
+            [u - reach, site.v + offset, w + offset],
+            [u + reach, site.v + offset, w - offset],
+            [u + reach, site.v - offset, w + offset],
+          ]
+        : [
+            [u - reach, site.v - measures.radius, w],
+            [u - reach, site.v + measures.radius, w],
+            [u + reach, site.v, w - measures.radius],
+            [u + reach, site.v, w + measures.radius],
+          ];
       const fits = ends.every((point) => {
         const probe = runtime.Manifold.sphere(measures.tube, 16).translate(point);
         const inside = body.intersect(probe);
@@ -1170,7 +1344,7 @@ function planRings(runtime: ManifoldToplevel, body: ManifoldSolid, positions: re
         return inside.volume() >= 0.9 * probe.volume();
       });
       if (fits) {
-        plan = { u, v: site.v, bottom: site.bottom, top: site.top, w, size, ...measures };
+        plan = { u, v: site.v, bottom: site.bottom, top: site.top, w, size, ...measures, shape };
         break;
       }
       size *= 0.85;
@@ -1191,7 +1365,8 @@ function planRings(runtime: ManifoldToplevel, body: ManifoldSolid, positions: re
  * across the gap, and the link after it (B) an upright round U standing on the plate, its bend reaching back through
  * A's. Each U's legs run straight back into its own body. The rings come as solids of their own, added to the links.
  */
-function ringSides(runtime: ManifoldToplevel, plan: FlexiRingPlan, far: number, created: { delete?: () => void }[]) {
+function ringSides(runtime: ManifoldToplevel, plan: FlexiRingPlan, clearance: number, far: number, created: { delete?: () => void }[]) {
+  if (plan.shape === "diamond") return diamondRingSides(runtime, plan, clearance, far, created);
   const track = <T extends { delete?: () => void }>(value: T) => {
     created.push(value);
     return value;
@@ -1226,6 +1401,47 @@ function ringSides(runtime: ManifoldToplevel, plan: FlexiRingPlan, far: number, 
 }
 
 /**
+ * The two sides of a pair of square links standing at 45 degrees: the bodies' ends as for round rings; the link before
+ * the cut (A) gets a U leaning one way, the link after it (B) one leaning the other way, hooked through each other. Each
+ * U has its lower leg on the floor, a corner rising at 45 degrees and its upper leg bridging from the body to that
+ * corner's top; the tube's section is a diamond, so no face overhangs more than 45 degrees and nothing needs support.
+ */
+function diamondRingSides(runtime: ManifoldToplevel, plan: FlexiRingPlan, clearance: number, far: number, created: { delete?: () => void }[]) {
+  const track = <T extends { delete?: () => void }>(value: T) => {
+    created.push(value);
+    return value;
+  };
+  const cone = (direction: 1 | -1) => {
+    const solid = track(runtime.Manifold.cylinder(far, 0, far / Math.tan(plan.swing / 2), 128));
+    return track(track(solid.rotate([0, direction * 90, 0])).translate([plan.u + (direction * plan.gap) / 2, plan.v, plan.w]));
+  };
+  const t = plan.tube;
+  const octahedron = (point: [number, number, number]): [number, number, number][] => [
+    [point[0] - t, point[1], point[2]],
+    [point[0] + t, point[1], point[2]],
+    [point[0], point[1] - t, point[2]],
+    [point[0], point[1] + t, point[2]],
+    [point[0], point[1], point[2] - t],
+    [point[0], point[1], point[2] + t],
+  ];
+  /** A straight tube of diamond section from one point to another, its ends pointed. */
+  const segment = (from: [number, number, number], to: [number, number, number]) => track(runtime.Manifold.hull([...octahedron(from), ...octahedron(to)]));
+  const offset = plan.radius / Math.SQRT2;
+  const reach = plan.gap / 2 + plan.embed;
+  const tipA = plan.u + plan.gap / 2 - clearance - t - 0.2;
+  const tipB = plan.u - plan.gap / 2 + clearance + t + 0.2;
+  const link = (end: number, tip: number, low: [number, number], high: [number, number]) =>
+    track(runtime.Manifold.union([
+      segment([end, low[0], low[1]], [tip, low[0], low[1]]),
+      segment([tip, low[0], low[1]], [tip, high[0], high[1]]),
+      segment([tip, high[0], high[1]], [end, high[0], high[1]]),
+    ]));
+  const ringA = link(plan.u - reach, tipA, [plan.v - offset, plan.w - offset], [plan.v + offset, plan.w + offset]);
+  const ringB = link(plan.u + reach, tipB, [plan.v + offset, plan.w - offset], [plan.v - offset, plan.w + offset]);
+  return { a: cone(-1), b: cone(1), addA: ringA, addB: ringB };
+}
+
+/**
  * How many ring pairs a body `length` long gets when none are asked for, the rings as large as `size` (the body's height,
  * or its width if that is less) allows.
  */
@@ -1236,15 +1452,195 @@ export function automaticRingJoints(length: number, size: number, clearance = FL
   return clamp(Math.floor(length / spacing) - 1, 1, 15);
 }
 
+/** One ball joint as it is built. */
+export type FlexiBallPlan = {
+  /** Where the cut lies along the axis (u) and to the side (v), from where to where the body reaches there, and the ball's middle (along the axis and in height). */
+  u: number;
+  v: number;
+  bottom: number;
+  top: number;
+  centre: number;
+  w: number;
+  /** The ball's radius, the neck's, the flat foot it stands on, and the radius of the socket's shell round its middle. */
+  ball: number;
+  neck: number;
+  foot: number;
+  socket: number;
+  /** How far the links turn every way, twisting too (radians): as asked, or less where the socket's mouth would let the ball out. */
+  swing: number;
+};
+
+/** How far ball joints turn at most, and by default, in degrees. */
+export const MAX_FLEXI_BALL_SWING = 35;
+export const DEFAULT_FLEXI_BALL_SWING = 20;
+/** The ball's radius at least and, left to the tool, at most; the foot's radius; the wall round the socket; all in mm. */
+const MIN_BALL = 2.2;
+const AUTO_BALL = 4.5;
+const BALL_FOOT = 0.6;
+const BALL_WALL = 1.2;
+
+/**
+ * The measures of a ball joint with a ball `radius` across: the neck (a third of the ball, 1 mm at least), the ball's
+ * middle above the floor (it stands on a 45 degree cone with a small foot), the socket's shell, the swing the mouth
+ * allows (the ball must not slip through it: half a millimetre to spare), and the room the body must have.
+ */
+export function flexiBallMeasures(radius: number, clearance: number, swingDegrees: number) {
+  if (radius < MIN_BALL - 1e-9) return null;
+  const neck = Math.max(1, 0.35 * radius);
+  const grown = radius + clearance;
+  const lift = radius * Math.SQRT2 - BALL_FOOT;
+  const socket = radius * Math.SQRT2 + clearance + 1;
+  let degrees = clamp(swingDegrees, MIN_FLEXI_SWING, MAX_FLEXI_BALL_SWING);
+  const mouth = (value: number) => grown * Math.sin((value * Math.PI) / 180 + Math.asin(Math.min(1, (neck + clearance) / grown)));
+  while (degrees > MIN_FLEXI_SWING && mouth(degrees) > radius - 0.5) degrees -= 1;
+  if (mouth(degrees) > radius - 0.5) return null;
+  const swing = (degrees * Math.PI) / 180;
+  const height = lift + grown * Math.SQRT2 + 1;
+  const halfWidth = Math.max(grown, radius * Math.SQRT2 * Math.sin(swing) + BALL_FOOT + clearance) + BALL_WALL;
+  return { neck, foot: BALL_FOOT, lift, socket, swing, height, halfWidth };
+}
+
+/** How far apart two ball joints must be: the socket's shell behind each cut and the neck's root before it. */
+function flexiBallSpacing(previous: FlexiBallPlan, next: FlexiBallPlan) {
+  return Math.max(2 * previous.socket + 0.5, 2 * next.socket + 0.5) + 4.5;
+}
+
+/**
+ * The ball joints for a body in the joint frame: the ball as large as the body's height and width at the cut allow (or
+ * as asked by `size`, its diameter); or why it does not fit.
+ */
+function planBalls(runtime: ManifoldToplevel, body: ManifoldSolid, positions: readonly number[], options: FlexiOptions, created: { delete?: () => void }[]): FlexiBallPlan[] | FlexiError {
+  const alongUp = body.transform(ALONG_UP);
+  created.push(alongUp);
+  const plans: FlexiBallPlan[] = [];
+  for (const [index, u] of positions.entries()) {
+    const site = jointSite(runtime, alongUp, u, created);
+    if (!site) return { code: "tooThin", joint: index + 1, value: 0 };
+    const height = site.top - site.bottom;
+    // The largest ball the height allows: lift + grown ball's pointed roof + a wall.
+    const byHeight = (height - 1 - options.clearance * Math.SQRT2 + BALL_FOOT) / (2 * Math.SQRT2);
+    let radius = Math.min(options.size !== undefined ? options.size / 2 : AUTO_BALL, byHeight);
+    if (radius < MIN_BALL) return { code: "tooFlat", joint: index + 1, value: height };
+    let plan: FlexiBallPlan | null = null;
+    while (radius >= MIN_BALL - 1e-9) {
+      const measures = flexiBallMeasures(radius, options.clearance, options.swing);
+      if (measures && measures.halfWidth <= site.halfWidth + 1e-9 && measures.height <= height + 1e-9) {
+        const centre = u + measures.socket;
+        // The socket's shell must lie in the body round the ball's middle.
+        const probe = runtime.Manifold.cylinder(2 * (radius + options.clearance + 0.5), radius + options.clearance + 0.5, radius + options.clearance + 0.5, 32).translate([centre, site.v, site.bottom + measures.lift - radius - options.clearance - 0.5]);
+        const inside = body.intersect(probe);
+        created.push(probe, inside);
+        if (inside.volume() >= 0.97 * probe.volume()) {
+          plan = { u, v: site.v, bottom: site.bottom, top: site.top, centre, w: site.bottom + measures.lift, ball: radius, neck: measures.neck, foot: measures.foot, socket: measures.socket, swing: measures.swing };
+          break;
+        }
+      }
+      radius *= 0.9;
+    }
+    if (!plan) return { code: "tooThin", joint: index + 1, value: 2 * site.halfWidth };
+    const previous = plans[plans.length - 1];
+    if (previous && plan.u - previous.u < flexiBallSpacing(previous, plan)) return { code: "tooClose", joint: index + 1, value: flexiBallSpacing(previous, plan) };
+    plans.push(plan);
+  }
+  return plans;
+}
+
+/**
+ * The two sides of a ball joint. The link before the cut (A) ends in a cone pointing at the ball's middle, open by the
+ * swing, a socket's shell and the clearance away from it, and carries a neck to the ball; the ball stands on the floor on
+ * a 45 degree cone. The link after the cut (B) has the shell round the ball's middle and everything beyond the middle,
+ * with the socket hollowed out: the ball grown by the clearance and turned every way by the swing, a 45 degree pointed
+ * roof over it, and the mouth the neck swings in. Under the ball's middle a lip of B stays, so the ball cannot drop out,
+ * and the mouth is narrower than the ball, so it cannot be pulled out.
+ */
+function ballSides(runtime: ManifoldToplevel, plan: FlexiBallPlan, clearance: number, far: number, created: { delete?: () => void }[]) {
+  const track = <T extends { delete?: () => void }>(value: T) => {
+    created.push(value);
+    return value;
+  };
+  const centre: [number, number, number] = [plan.centre, plan.v, plan.w];
+  const segments = clamp(Math.ceil((2 * Math.PI * (plan.ball + clearance)) / 0.4), 32, 96);
+  /** The ball on its cone, grown by `grow`, about the origin. */
+  const ballShape = (grow: number) => {
+    const sphere = track(runtime.Manifold.sphere(plan.ball + grow, segments));
+    const drop = plan.w - plan.bottom;
+    // The cone from the foot on the floor to where it touches the ball at 45 degrees, its surface pushed out by `grow`.
+    const top = -plan.ball / Math.SQRT2;
+    const foot = plan.foot + grow * Math.SQRT2;
+    const cone = track(runtime.Manifold.cylinder(top + drop + grow, foot, foot + top + drop + grow, segments).translate([0, 0, -drop - grow]));
+    return track(track(runtime.Manifold.union([sphere, cone])).rotate([0, 0, 0]));
+  };
+  const swingDegrees = (plan.swing * 180) / Math.PI;
+  // The socket: the grown ball turned every way by the swing. The ball is round about the upright, so that is a solid of
+  // revolution: its outline in an upright plane, tilted either way in that plane (hulls of neighbouring tilts, the
+  // outline being convex), turned about the upright. A twentieth of a millimetre more covers turns about slanting axes.
+  const grow = clearance + 0.05;
+  const drop = plan.w - plan.bottom;
+  const z0 = -drop - grow;
+  const z1 = -plan.ball / Math.SQRT2;
+  const rb = plan.foot + grow * Math.SQRT2;
+  const rt = rb + (z1 - z0);
+  const outline = track(runtime.CrossSection.union([
+    track(runtime.CrossSection.circle(plan.ball + grow, 96)),
+    track(runtime.CrossSection.ofPolygons([[[-rb, z0], [rb, z0], [rt, z1], [-rt, z1]]])),
+  ]));
+  const tiltSteps = Math.max(2, Math.ceil(swingDegrees / 2.5));
+  const tilts = Array.from({ length: 2 * tiltSteps + 1 }, (_, index) => track(outline.rotate(-swingDegrees + (index * swingDegrees) / tiltSteps)));
+  const swept = track(runtime.CrossSection.union(tilts.slice(1).map((next, index) => track(runtime.CrossSection.hull([tilts[index], next])))));
+  const halfPlane = track(runtime.CrossSection.ofPolygons([[[0, -4 * (drop + plan.ball + 2)], [4 * (plan.ball + 2), -4 * (drop + plan.ball + 2)], [4 * (plan.ball + 2), 4 * (plan.ball + 2)], [0, 4 * (plan.ball + 2)]]]));
+  const profile = track(swept.intersect(halfPlane));
+  const pieces: ManifoldSolid[] = [track(profile.revolve(96))];
+  // A 45 degree pointed roof over the grown ball.
+  const grown = plan.ball + clearance;
+  const roof = track(runtime.Manifold.cylinder(grown / Math.SQRT2, grown / Math.SQRT2, 0, segments).translate([0, 0, grown / Math.SQRT2]));
+  pieces.push(roof);
+  // The mouth: the grown neck turned every way by the swing, as one hull from the middle out past the shell.
+  const neckLength = plan.socket + clearance + 3;
+  const grownNeck = track(track(runtime.Manifold.cylinder(neckLength, plan.neck + clearance, plan.neck + clearance, 24)).rotate([0, -90, 0]));
+  const neckTurns: ManifoldSolid[] = [grownNeck];
+  for (let azimuth = 0; azimuth < 360; azimuth += 45) {
+    const axisTurn = track(grownNeck.rotate([0, 0, 0]));
+    const spun = track(axisTurn.rotate([-azimuth, 0, 0]));
+    const tipped = track(spun.rotate([0, 0, swingDegrees]));
+    neckTurns.push(track(tipped.rotate([azimuth, 0, 0])));
+  }
+  const mouth = track(runtime.Manifold.hull(neckTurns));
+  pieces.push(mouth);
+  const socket = track(track(runtime.Manifold.union(pieces)).translate(centre));
+
+  // A: everything within the cone pointing at the middle, open by 90 degrees less the swing, beyond the shell.
+  const openA = Math.PI / 2 - plan.swing;
+  const coneA = track(track(track(runtime.Manifold.cylinder(far, 0, far * Math.tan(openA), 128)).rotate([0, -90, 0])).translate(centre));
+  const shellA = track(runtime.Manifold.sphere(plan.socket + clearance, 96).translate(centre));
+  const neck = track(track(track(runtime.Manifold.cylinder(neckLength, plan.neck, plan.neck, 24)).rotate([0, -90, 0])).translate(centre));
+  const ball = track(ballShape(0).translate(centre));
+  const a = track(runtime.Manifold.union([track(coneA.subtract(shellA)), neck, ball]));
+
+  // B: the shell round the middle and everything beyond the middle, the socket hollowed out.
+  const shellB = track(runtime.Manifold.sphere(plan.socket, 96).translate(centre));
+  const beyond = track(runtime.Manifold.cube([far, 2 * far, 2 * far]).translate([plan.centre, plan.v - far, plan.w - far]));
+  const b = track(track(runtime.Manifold.union([shellB, beyond])).subtract(socket));
+  return { a, b };
+}
+
+/** How many ball joints a body `length` long, `width` wide and `height` high gets when none are asked for. */
+export function automaticBallJoints(length: number, width: number, height: number, clearance = FLEXI_DEFAULTS.clearance, swing = DEFAULT_FLEXI_BALL_SWING) {
+  const radius = clamp(Math.min(AUTO_BALL, (height - 1 + BALL_FOOT) / (2 * Math.SQRT2), width / 2 - BALL_WALL - clearance), MIN_BALL, AUTO_BALL);
+  const measures = flexiBallMeasures(radius, clearance, swing);
+  const spacing = (measures ? 2 * measures.socket : 4 * radius) + 5;
+  return clamp(Math.floor(length / spacing) - 1, 1, 15);
+}
+
 /** One joint's plan, with its way of bending. */
 export type FlexiAnyPlan =
   | { bend: "side"; plan: FlexiJointPlan }
   | { bend: "fold"; plan: FlexiFoldPlan }
   | { bend: "pin"; plan: FlexiPinPlan }
   | { bend: "chain"; plan: FlexiChainPlan }
-  | { bend: "rings"; plan: FlexiRingPlan };
+  | { bend: "rings"; plan: FlexiRingPlan }
+  | { bend: "ball"; plan: FlexiBallPlan };
 
-export type FlexiResult = { links: ManifoldSolid[]; joints: FlexiAnyPlan[]; plans: FlexiJointPlan[]; folds: FlexiFoldPlan[]; pins: FlexiPinPlan[]; chains: FlexiChainPlan[]; rings: FlexiRingPlan[] } | { error: FlexiError };
+export type FlexiResult = { links: ManifoldSolid[]; joints: FlexiAnyPlan[]; plans: FlexiJointPlan[]; folds: FlexiFoldPlan[]; pins: FlexiPinPlan[]; chains: FlexiChainPlan[]; rings: FlexiRingPlan[]; balls: FlexiBallPlan[] } | { error: FlexiError };
 
 /**
  * How many joints a body `length` long and `width` wide gets when none are asked for: as many as leave links long enough
@@ -1278,9 +1674,20 @@ function planOne(runtime: ManifoldToplevel, local: ManifoldSolid, u: number, ben
           ? planChains(runtime, local, [u], own, created)
           : bend === "rings"
             ? planRings(runtime, local, [u], own, created)
-            : planJoints(runtime, local, [u], own, created);
+            : bend === "ball"
+              ? planBalls(runtime, local, [u], own, created)
+              : planJoints(runtime, local, [u], own, created);
   if ("code" in planned) return "joint" in planned ? { ...planned, joint } : planned;
-  return { bend, plan: planned[0] } as FlexiAnyPlan;
+  const plan = planned[0];
+  // Different ways: the joint is built for the larger, each side of its V opened by its own (a narrow neck may allow less).
+  if (options.swingOther !== undefined && (bend === "side" || bend === "pin" || (bend === "fold" && !options.foldFlat))) {
+    const most = plan.swing;
+    (plan as FlexiJointPlan | FlexiPinPlan | FlexiFoldPlan).spread = [Math.min((options.swing * Math.PI) / 180, most), Math.min((options.swingOther * Math.PI) / 180, most)];
+  }
+  if (options.holdPose && (bend === "side" || bend === "pin")) {
+    (plan as FlexiJointPlan | FlexiPinPlan).pivot = Math.max(MIN_FLEXI_CLEARANCE, options.clearance / 2);
+  }
+  return { bend, plan } as FlexiAnyPlan;
 }
 
 /** How far apart two neighbouring joints of the same way of bending must be. */
@@ -1292,6 +1699,8 @@ function sameSpacing(previous: FlexiAnyPlan, next: FlexiAnyPlan, clearance: numb
       return flexiChainSpacing(previous.plan, next.plan as FlexiChainPlan, clearance);
     case "rings":
       return flexiRingSpacing(previous.plan, next.plan as FlexiRingPlan);
+    case "ball":
+      return flexiBallSpacing(previous.plan, next.plan as FlexiBallPlan);
     default:
       return flexiMinimumSpacing(previous.plan, next.plan as FlexiJointPlan | FlexiPinPlan, clearance);
   }
@@ -1306,18 +1715,234 @@ export function flexiSpacing(previous: FlexiAnyPlan, next: FlexiAnyPlan, clearan
   return (sameSpacing(previous, previous, clearance) + sameSpacing(next, next, clearance)) / 2 + 1;
 }
 
+/** Pieces of a link smaller than this (in mm³) are crumbs of the cut, dropped; larger ones would fall out once printed. */
+const LOOSE_CRUMB = 0.5;
+/** Cross-section pieces smaller than this (in mm²) at a cut get no joint of their own and are not counted as parts. */
+const CROSSED_PART = 1;
+/** How far beyond its part's sides a joint's cut reaches, at most, in mm (less where another part is nearer). */
+const SLAB_MARGIN = 3;
+
 /**
- * Every joint planned, each on its own, and each checked against the one before it: a plan, or why it does not fit. A
- * joint too close to the one before is marked, not the one before.
+ * Where one joint goes: in which cut (counted from 0), how it moves, the point the cut turns about (u, v in the body's
+ * frame), how far the cut is turned from straight across (radians), and the strip across the cut (v, in the cut's own
+ * frame) its gap stays in, so it cuts its own part of the body and no other. `stacked` counts parts lying over each other
+ * in that strip, which share the joint.
  */
-function planAll(runtime: ManifoldToplevel, local: ManifoldSolid, sites: readonly { u: number; bend: FlexiBend }[], options: FlexiOptions, created: { delete?: () => void }[]) {
-  const planned: (FlexiAnyPlan | FlexiError)[] = sites.map((site, index) => planOne(runtime, local, site.u, site.bend, options, created, index + 1));
-  for (let index = 1; index < planned.length; index += 1) {
-    const previous = planned[index - 1];
-    const next = planned[index];
-    if ("code" in previous || "code" in next) continue;
-    const need = flexiSpacing(previous, next, options.clearance);
-    if (next.plan.u - previous.plan.u < need) planned[index] = { code: "tooClose", joint: index + 1, value: need };
+type FlexiSite = { cut: number; bend: FlexiBend; pivot: [number, number]; angle: number; slab: [number, number]; stacked: number };
+
+/** The body turned into a cut's own frame (about the cut's pivot, so it stays where it is), and back. */
+function intoCut(solid: ManifoldSolid, site: Pick<FlexiSite, "pivot" | "angle">) {
+  if (Math.abs(site.angle) < 1e-9) return solid;
+  const [u, v] = site.pivot;
+  return solid.translate([-u, -v, 0]).rotate([0, 0, (-site.angle * 180) / Math.PI]).translate([u, v, 0]);
+}
+
+function outOfCut(solid: ManifoldSolid, site: Pick<FlexiSite, "pivot" | "angle">) {
+  if (Math.abs(site.angle) < 1e-9) return solid;
+  const [u, v] = site.pivot;
+  return solid.translate([-u, -v, 0]).rotate([0, 0, (site.angle * 180) / Math.PI]).translate([u, v, 0]);
+}
+
+/** A point of a cut's own frame (u, v, w) in the body's frame. */
+function pointOutOfCut(point: [number, number, number], site: Pick<FlexiSite, "pivot" | "angle">): [number, number, number] {
+  const [u, v] = site.pivot;
+  const cos = Math.cos(site.angle);
+  const sin = Math.sin(site.angle);
+  const du = point[0] - u;
+  const dv = point[1] - v;
+  return [u + du * cos - dv * sin, v + du * sin + dv * cos, point[2]];
+}
+
+type Piece = { from: number; to: number; low: number; high: number; area: number };
+
+/** The pieces of the body's cross-section at `u` (in the frame `solid` is in): each one's extent across (v) and up (w). */
+function sectionPieces(solid: ManifoldSolid, u: number, created: { delete?: () => void }[]): Piece[] {
+  const section = solid.transform(ALONG_UP).slice(u);
+  created.push(section);
+  const parts = section.decompose();
+  created.push(...parts);
+  return parts
+    .filter((part) => part.area() > CROSSED_PART)
+    .map((part) => {
+      const box = part.bounds() as Rect;
+      return { from: box.min[0], to: box.max[0], low: box.min[1], high: box.max[1], area: part.area() };
+    });
+}
+
+/** Pieces lying over or into each other across the body, joined: each group is one part a joint goes into. */
+function groupPieces(pieces: readonly Piece[]): Piece[] {
+  const sorted = [...pieces].sort((a, b) => a.from - b.from);
+  const groups: (Piece & { count: number })[] = [];
+  for (const piece of sorted) {
+    const last = groups[groups.length - 1];
+    if (last && piece.from < last.to - 1e-6) {
+      last.to = Math.max(last.to, piece.to);
+      last.low = Math.min(last.low, piece.low);
+      last.high = Math.max(last.high, piece.high);
+      last.area += piece.area;
+      last.count += 1;
+    } else groups.push({ ...piece, count: 1 });
+  }
+  return groups;
+}
+
+/** The strip across a cut its gap may use: its part, and up to SLAB_MARGIN beyond, but only halfway to the next part. */
+function slabFor(target: Piece, others: readonly Piece[]): [number, number] {
+  let from = target.from - SLAB_MARGIN;
+  let to = target.to + SLAB_MARGIN;
+  for (const other of others) {
+    if (other === target) continue;
+    if (other.to <= target.from + 1e-6) from = Math.max(from, (other.to + target.from) / 2);
+    else if (other.from >= target.to - 1e-6) to = Math.min(to, (target.to + other.from) / 2);
+  }
+  return [from, to];
+}
+
+/** The piece of a cross-section a point across the body (v) lies in, or else the nearest. */
+function pieceAt(pieces: readonly Piece[], v: number) {
+  return pieces.reduce<Piece | null>((best, piece) => {
+    const distance = v < piece.from ? piece.from - v : v > piece.to ? v - piece.to : 0;
+    const bestDistance = !best ? Infinity : v < best.from ? best.from - v : v > best.to ? v - best.to : 0;
+    return distance < bestDistance || (distance === bestDistance && best && piece.area > best.area) ? piece : best;
+  }, null);
+}
+
+/** How far a cut may turn from straight across, in degrees, either way: a leg standing out to the side is cut at 90. */
+const FOLLOW_RANGE = 90;
+
+/**
+ * How far to turn a cut through `pivot` so it crosses its part where it is narrowest, as one cuts across a limb or a
+ * curving tail: in 5 degree steps, then to the degree. Straight across wins a tie, so a straight bar stays as it was.
+ */
+function followAngle(local: ManifoldSolid, pivot: [number, number], created: { delete?: () => void }[]) {
+  const width = (degrees: number) => {
+    const turned = intoCut(local, { pivot, angle: (degrees * Math.PI) / 180 });
+    if (turned !== local) created.push(turned);
+    const piece = pieceAt(groupPieces(sectionPieces(turned, pivot[0], created)), pivot[1]);
+    return piece && pivot[1] >= piece.from - 0.5 && pivot[1] <= piece.to + 0.5 ? piece.to - piece.from : Infinity;
+  };
+  let best = 0;
+  let bestWidth = width(0);
+  for (let degrees = -FOLLOW_RANGE + 5; degrees <= FOLLOW_RANGE; degrees += 5) {
+    if (degrees === 0) continue;
+    const found = width(degrees);
+    if (found < bestWidth - 0.01) {
+      best = degrees;
+      bestWidth = found;
+    }
+  }
+  for (let degrees = best - 4; degrees <= best + 4; degrees += 1) {
+    if (degrees === best || Math.abs(degrees) > FOLLOW_RANGE) continue;
+    const found = width(degrees);
+    if (found < bestWidth - 0.01) {
+      best = degrees;
+      bestWidth = found;
+    }
+  }
+  return (best * Math.PI) / 180;
+}
+
+/**
+ * The joints of one cut: one in every part of the body the cut crosses (parts lying over each other share one), or only
+ * in the part at `across` when given. Turned by `angle`, or, following the body, across each part where it is narrowest.
+ */
+function sitesOfCut(local: ManifoldSolid, cut: number, u: number, bend: FlexiBend, options: FlexiOptions, created: { delete?: () => void }[], across?: number, angle?: number): FlexiSite[] {
+  const straight = groupPieces(sectionPieces(local, u, created));
+  const targets = across !== undefined ? [pieceAt(straight, across)].filter((piece): piece is Piece => Boolean(piece)) : straight;
+  return targets.map((target) => {
+    const pivot: [number, number] = [u, across ?? (target.from + target.to) / 2];
+    const turn = angle !== undefined ? (angle * Math.PI) / 180 : options.follow ? followAngle(local, pivot, created) : 0;
+    let pieces = straight;
+    let own = target;
+    if (Math.abs(turn) > 1e-9) {
+      const turned = intoCut(local, { pivot, angle: turn });
+      created.push(turned);
+      pieces = groupPieces(sectionPieces(turned, u, created));
+      own = pieceAt(pieces, pivot[1]) ?? target;
+    }
+    return { cut, bend, pivot, angle: turn, slab: slabFor(own, pieces), stacked: (own as Piece & { count?: number }).count ?? 1 };
+  });
+}
+
+/** One joint planned in its own part, in its cut's frame. */
+function planSite(runtime: ManifoldToplevel, local: ManifoldSolid, site: FlexiSite, options: FlexiOptions, low: number, high: number, far: number, created: { delete?: () => void }[]) {
+  const turned = intoCut(local, site);
+  if (turned !== local) created.push(turned);
+  const strip = runtime.Manifold.cube([2 * far, site.slab[1] - site.slab[0], high - low + 2]).translate([-far, site.slab[0], low - 1]);
+  const part = turned.intersect(strip);
+  created.push(strip, part);
+  return planOne(runtime, part, site.pivot[0], site.bend, options, created, site.cut + 1);
+}
+
+/** How far along its cut's axis a joint reaches either way, with the V its cut opens across its strip. */
+function siteReach(site: FlexiSite, joint: FlexiAnyPlan, clearance: number) {
+  const half = Math.max(site.pivot[1] - site.slab[0], site.slab[1] - site.pivot[1]);
+  const lean = joint.bend === "fold" && joint.plan.flat ? 0 : Math.tan(Math.min(joint.plan.swing, (170 * Math.PI) / 180) / 2);
+  return sameSpacing(joint, joint, clearance) / 2 + 0.5 * half * lean;
+}
+
+/** The corners of the ground a joint takes, in the body's frame: its strip, as far along its cut as it reaches. */
+function siteFootprint(site: FlexiSite, reach: number): [number, number][] {
+  const [u] = site.pivot;
+  return [
+    [u - reach, site.slab[0]],
+    [u + reach, site.slab[0]],
+    [u + reach, site.slab[1]],
+    [u - reach, site.slab[1]],
+  ].map(([x, y]) => {
+    const [pu, pv] = pointOutOfCut([x, y, 0], site);
+    return [pu, pv] as [number, number];
+  });
+}
+
+/** Whether two convex outlines in the plane overlap (separating axes). */
+function outlinesOverlap(first: readonly [number, number][], second: readonly [number, number][]) {
+  for (const outline of [first, second]) {
+    for (let index = 0; index < outline.length; index += 1) {
+      const [x0, y0] = outline[index];
+      const [x1, y1] = outline[(index + 1) % outline.length];
+      const axis = [y0 - y1, x1 - x0];
+      const project = (points: readonly [number, number][]) => points.map(([x, y]) => x * axis[0] + y * axis[1]);
+      const a = project(first);
+      const b = project(second);
+      if (Math.max(...a) <= Math.min(...b) + 1e-6 || Math.max(...b) <= Math.min(...a) + 1e-6) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Every joint planned, each in its own part, and each checked against the others: a plan, or why it does not fit. Two
+ * joints one after the other along the same part and turned alike keep apart as their ways of bending ask
+ * (flexiSpacing); any others must not take the same ground. The later joint is marked, not the earlier.
+ */
+function planSites(runtime: ManifoldToplevel, local: ManifoldSolid, sites: readonly FlexiSite[], options: FlexiOptions, low: number, high: number, far: number, created: { delete?: () => void }[]) {
+  const planned: (FlexiAnyPlan | FlexiError)[] = sites.map((site) => planSite(runtime, local, site, options, low, high, far, created));
+  const lane = (first: FlexiSite, second: FlexiSite) =>
+    Math.abs(first.angle - second.angle) < 1e-6 && first.slab[0] < second.slab[1] && second.slab[0] < first.slab[1];
+  for (let second = 0; second < sites.length; second += 1) {
+    const next = planned[second];
+    if ("code" in next) continue;
+    for (let first = 0; first < second; first += 1) {
+      const previous = planned[first];
+      if ("code" in previous || sites[first].cut === sites[second].cut) continue;
+      let need = 0;
+      let apart = Infinity;
+      if (lane(sites[first], sites[second])) {
+        // The nearest joint before it along the same part decides; one further back is checked against that one.
+        const between = sites.some((site, index) => index !== first && index !== second && lane(site, sites[second]) && !("code" in planned[index]) && (site.pivot[0] - sites[first].pivot[0]) * (site.pivot[0] - sites[second].pivot[0]) < 0);
+        if (between) continue;
+        need = flexiSpacing(previous, next, options.clearance);
+        apart = Math.abs(next.plan.u - previous.plan.u);
+      } else if (outlinesOverlap(siteFootprint(sites[first], siteReach(sites[first], previous, options.clearance)), siteFootprint(sites[second], siteReach(sites[second], next, options.clearance)))) {
+        need = siteReach(sites[first], previous, options.clearance) + siteReach(sites[second], next, options.clearance);
+        apart = 0;
+      }
+      if (apart < need) {
+        planned[second] = { code: "tooClose", joint: sites[second].cut + 1, value: need };
+        break;
+      }
+    }
   }
   return planned;
 }
@@ -1332,16 +1957,15 @@ function sidesOf(runtime: ManifoldToplevel, joint: FlexiAnyPlan, clearance: numb
     case "chain":
       return chainSides(runtime, joint.plan, clearance, low, high, far, created);
     case "rings":
-      return ringSides(runtime, joint.plan, far, created);
+      return ringSides(runtime, joint.plan, clearance, far, created);
+    case "ball":
+      return ballSides(runtime, joint.plan, clearance, far, created);
     default:
       return jointSides(runtime, joint.plan, clearance, low, high, far, created);
   }
 }
 
-/** Pieces of a link smaller than this (in mm³) are crumbs of the cut, dropped; larger ones would fall out once printed. */
-const LOOSE_CRUMB = 0.5;
-
-/** The body in the joint frame and where its joints go, as `given` asks: by hand, or spread along it. */
+/** The body in the joint frame and where its cuts go, as `given` asks: by hand, or spread along it. */
 function flexiSetup(body: ManifoldSolid, given: FlexiOptions, created: { delete?: () => void }[]) {
   const box = body.boundingBox();
   const axis = given.axis ?? (box.max[0] - box.min[0] >= box.max[2] - box.min[2] ? "x" : "z");
@@ -1365,28 +1989,55 @@ function flexiSetup(body: ManifoldSolid, given: FlexiOptions, created: { delete?
           ? automaticChainJoints(length, width, options.clearance, options.swing)
           : bend === "rings"
             ? automaticRingJoints(length, Math.min(width, high - low - 2), options.clearance, options.swing)
-            : automaticFlexiJoints(length, width, options.clearance, options.swing);
-  /** The joints' places for `count` joints spread along the body, or null where they do not fit along it. */
+            : bend === "ball"
+              ? automaticBallJoints(length, width, high - low - 2, options.clearance, options.swing)
+              : automaticFlexiJoints(length, width, options.clearance, options.swing);
+  /** The cuts for `count` joints spread along the body, or null where they do not fit along it. */
   const spread = (count: number) => {
     const positions = flexiJointPositions(bounds.min[0], bounds.max[0], count, options.start, options.end);
     if (positions.some((u) => u <= bounds.min[0] + 1 || u >= bounds.max[0] - 1) || positions.some((u, index) => index > 0 && u <= positions[index - 1])) return null;
-    return positions.map((u) => ({ u, bend }));
+    return positions.map((u) => ({ u, bend, across: undefined as number | undefined, angle: undefined as number | undefined }));
   };
-  const placed = options.cuts?.length ? options.cuts.map((cut) => ({ u: bounds.min[0] + cut.at, bend: cut.bend ?? bend })) : null;
-  return { axis, options, frame, local, bounds, length, low, high, far, bend, automaticCount, spread, placed };
+  const placed = options.cuts?.length ? options.cuts.map((cut) => ({ u: bounds.min[0] + cut.at, bend: cut.bend ?? bend, across: cut.across, angle: cut.angle })) : null;
+  /** Every cut's joints, one per part it crosses (or the part asked for). */
+  const sitesOf = (cuts: readonly { u: number; bend: FlexiBend; across?: number; angle?: number }[]) =>
+    cuts.flatMap((cut, index) => sitesOfCut(local, index, cut.u, cut.bend, options, created, cut.across, cut.angle));
+  return { axis, options, frame, local, bounds, length, low, high, far, bend, automaticCount, spread, placed, sitesOf };
 }
 
-/** The first joint placed by hand that lies off the body's ends (counted from 1), or 0. */
+/** The first cut placed by hand that lies off the body's ends (counted from 1), or 0. */
 function placedOutside(placed: readonly { u: number }[], bounds: { min: number[] | readonly number[]; max: number[] | readonly number[] }) {
   const index = placed.findIndex((site) => site.u <= bounds.min[0] + 1 || site.u >= bounds.max[0] - 1);
   return index + 1;
 }
 
+/** The joints planned for the cuts `given` asks for, fewer when spread along the body and too close; or why none fit. */
+function planCuts(runtime: ManifoldToplevel, setup: ReturnType<typeof flexiSetup>, created: { delete?: () => void }[]) {
+  const { options, local, low, high, far, placed } = setup;
+  if (placed) {
+    const outside = placedOutside(placed, setup.bounds);
+    const sites = setup.sitesOf(placed);
+    return { cuts: placed, sites, planned: planSites(runtime, local, sites, options, low, high, far, created), outside, fewer: false };
+  }
+  let count = options.joints ?? setup.automaticCount();
+  const first = count;
+  for (;;) {
+    const cuts = setup.spread(count);
+    if (!cuts) return null;
+    const sites = setup.sitesOf(cuts);
+    const planned = planSites(runtime, local, sites, options, low, high, far, created);
+    const close = planned.some((entry) => "code" in entry && entry.code === "tooClose");
+    if (!close || options.joints !== undefined || count <= 1) return { cuts, sites, planned, outside: 0, fewer: count < first };
+    count -= 1;
+  }
+}
+
 /**
- * Cuts a closed body (in the scene's coordinates) into links with a joint between each two, as `options` asks. The
- * links come back in the scene's coordinates, from the body's start along the axis to its end; the caller frees them.
- * Without a joint count, fewer joints are tried when the ones the size suggests lie too close. A link that would fall
- * apart, because a cut runs through a part of the body beside the joint as well, is refused.
+ * Cuts a closed body (in the scene's coordinates) into links with a joint between each two, as `options` asks. Every cut
+ * puts a joint in each part of the body it crosses; each joint's gap stays in its own part, and the links are the pieces
+ * the gaps leave. They come back in the scene's coordinates, from the body's start along the axis to its end; the caller
+ * frees them. Without a joint count, fewer joints are tried when the ones the size suggests lie too close. A cut whose
+ * gap leaves its two sides joined (the body runs round it) or a piece with nothing to hold it is refused.
  */
 export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, given: FlexiOptions): FlexiResult {
   const created: { delete?: () => void }[] = [];
@@ -1395,65 +2046,85 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
   let handedOver = false;
   try {
     const setup = flexiSetup(body, given, created);
-    const { options, frame, local, bounds, low, high, far, placed } = setup;
-    let joints: FlexiAnyPlan[];
-    if (placed) {
-      const outside = placedOutside(placed, bounds);
-      if (outside) return { error: { code: "outside", joint: outside } };
-      const planned = planAll(runtime, local, placed, options, created);
-      const failed = planned.find((entry): entry is FlexiError => "code" in entry);
-      if (failed) return { error: failed };
-      joints = planned as FlexiAnyPlan[];
-    } else {
-      let count = options.joints ?? setup.automaticCount();
-      for (;;) {
-        const sites = setup.spread(count);
-        if (!sites) return { error: { code: "tooShort" } };
-        const planned = planAll(runtime, local, sites, options, created);
-        const failed = planned.find((entry): entry is FlexiError => "code" in entry);
-        if (!failed) {
-          joints = planned as FlexiAnyPlan[];
-          break;
-        }
-        if (failed.code !== "tooClose" || options.joints !== undefined || count <= 1) return { error: failed };
-        count -= 1;
-      }
-    }
+    const { options, frame, local, bounds, low, high, far } = setup;
+    const planned = planCuts(runtime, setup, created);
+    if (!planned) return { error: { code: "tooShort" } };
+    if (planned.outside) return { error: { code: "outside", joint: planned.outside } };
+    const failed = planned.planned.find((entry): entry is FlexiError => "code" in entry);
+    if (failed) return { error: failed };
+    if (!planned.sites.length) return { error: { code: "tooThin", joint: 1, value: 0 } };
+    const joints = planned.planned as FlexiAnyPlan[];
+    const sites = planned.sites;
 
-    // Each joint's two sides: the regions of the links before and after it, and for ring links the rings added to them.
-    const sides = joints.map((joint) => sidesOf(runtime, joint, options.clearance, low, high, far, created));
-    for (let index = 0; index <= joints.length; index += 1) {
-      const before = index > 0 ? sides[index - 1].b : null;
-      const after = index < joints.length ? sides[index].a : null;
-      let region = before ?? after;
-      if (before && after) {
-        region = before.intersect(after);
-        created.push(region);
+    // Each joint's gap: what is neither side's within its strip, turned back into the body's frame; ring links' rings.
+    const gaps: ManifoldSolid[] = [];
+    const added: ManifoldSolid[] = [];
+    const probes: { a: ManifoldSolid; b: ManifoldSolid }[] = [];
+    joints.forEach((joint, index) => {
+      const site = sites[index];
+      const sides = sidesOf(runtime, joint, options.clearance, low, high, far, created);
+      // Along the cut only as far as both sides certainly reach (their sectors run `far` from the joint).
+      const strip = runtime.Manifold.cube([far, site.slab[1] - site.slab[0], high - low]).translate([site.pivot[0] - far / 2, site.slab[0], low]);
+      const either = runtime.Manifold.union([sides.a, sides.b]);
+      const gap = strip.subtract(either);
+      created.push(strip, either, gap);
+      const back = outOfCut(gap, site);
+      if (back !== gap) created.push(back);
+      gaps.push(back);
+      for (const part of [sides.addA, sides.addB]) {
+        if (!part) continue;
+        const moved = outOfCut(part, site);
+        if (moved !== part) created.push(moved);
+        added.push(moved);
       }
-      const cut = local.intersect(region as ManifoldSolid);
-      created.push(cut);
-      if (cut.status() !== "NoError" || cut.volume() <= 1e-3) return { error: { code: "empty", joint: index + 1 } };
-      const added = [index > 0 ? sides[index - 1].addB : undefined, index < joints.length ? sides[index].addA : undefined].filter((part): part is ManifoldSolid => Boolean(part));
-      let link = added.length ? runtime.Manifold.union([cut, ...added]) : cut;
-      created.push(link);
-      if (link.status() !== "NoError") return { error: { code: "empty", joint: index + 1 } };
-      // A cut through a part of the body beside the joint leaves pieces of it with nothing to hold them.
-      const pieces = link.decompose();
-      created.push(...pieces);
-      if (pieces.length > 1) {
-        const ordered = [...pieces].sort((first, second) => second.volume() - first.volume());
-        const loose = ordered.slice(1).filter((piece) => piece.volume() > LOOSE_CRUMB);
-        if (loose.length) {
-          const box = loose[0].boundingBox();
-          return { error: { code: "loose", joint: index + 1, value: loose.length + 1, from: box.min[0] - bounds.min[0], to: box.max[0] - bounds.min[0] } };
-        }
-        link = ordered[0];
-      }
-      links.push(link.transform(toWorld(frame)));
+      // Two thin slices of the strip just beyond the gap on either side, to tell which link lies where.
+      const box = gap.boundingBox();
+      const u = site.pivot[0];
+      const reach = Math.max(u - box.min[0], box.max[0] - u, 0.5);
+      const slice = (from: number) => {
+        const piece = runtime.Manifold.cube([1, site.slab[1] - site.slab[0], high - low]).translate([from, site.slab[0], low]);
+        const moved = outOfCut(piece, site);
+        created.push(piece);
+        if (moved !== piece) created.push(moved);
+        return moved;
+      };
+      probes.push({ a: slice(u - reach - 1.5), b: slice(u + reach + 0.5) });
+    });
+    const allGaps = runtime.Manifold.union(gaps);
+    const cut = local.subtract(allGaps);
+    const whole = added.length ? runtime.Manifold.union([cut, ...added]) : cut;
+    created.push(allGaps, cut, whole);
+    if (whole.status() !== "NoError") return { error: { code: "kernel", message: whole.status() } };
+    const pieces = whole.decompose();
+    created.push(...pieces);
+    const touches = (piece: ManifoldSolid, probe: ManifoldSolid) => {
+      const shared = piece.intersect(probe);
+      created.push(shared);
+      return shared.volume() > 1e-3;
+    };
+    const kept = pieces.filter((piece) => piece.volume() > LOOSE_CRUMB);
+    const sideOf = kept.map((piece) => probes.map((probe) => ({ a: touches(piece, probe.a), b: touches(piece, probe.b) })));
+    // A cut whose two sides are one piece moves nothing: the body runs round it, or its gap does not reach across.
+    for (let index = 0; index < probes.length; index += 1) {
+      // A living hinge keeps its two sides one piece on purpose.
+      const living = joints[index].bend === "fold" && (joints[index].plan as FlexiFoldPlan).living;
+      if (!living && sideOf.some((sides) => sides[index].a && sides[index].b)) return { error: { code: "fused", joint: sites[index].cut + 1 } };
     }
+    const order = kept
+      .map((piece, index) => {
+        const box = piece.boundingBox();
+        return { piece, index, u: (box.min[0] + box.max[0]) / 2, v: (box.min[1] + box.max[1]) / 2 };
+      })
+      .sort((first, second) => first.u - second.u || first.v - second.v);
+    const loose = order.findIndex((entry) => !sideOf[entry.index].some((sides) => sides.a || sides.b));
+    if (loose >= 0) {
+      const box = order[loose].piece.boundingBox();
+      return { error: { code: "loose", joint: loose + 1, value: kept.length, from: box.min[0] - bounds.min[0], to: box.max[0] - bounds.min[0] } };
+    }
+    links.push(...order.map((entry) => entry.piece.transform(toWorld(frame))));
     handedOver = true;
     const of = <B extends FlexiBend>(bend: B) => joints.filter((joint) => joint.bend === bend).map((joint) => joint.plan) as Extract<FlexiAnyPlan, { bend: B }>["plan"][];
-    return { links, joints, plans: of("side"), folds: of("fold"), pins: of("pin"), chains: of("chain"), rings: of("rings") };
+    return { links, joints, plans: of("side"), folds: of("fold"), pins: of("pin"), chains: of("chain"), rings: of("rings"), balls: of("ball") };
   } catch (error) {
     return { error: { code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") } };
   } finally {
@@ -1461,7 +2132,20 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
   }
 }
 
-/** One joint as the preview shows it, in the scene's coordinates. */
+/** One joint of a cut as the preview shows it, in the scene's coordinates. */
+export type FlexiPreviewPart = {
+  /** The middle of its part's cross-section at the cut, how wide and high that is, and the way the cut faces. */
+  centre: [number, number, number];
+  width: number;
+  height: number;
+  normal: [number, number, number];
+  /** Where the joint itself is, and how far round it it reaches in the plate's plane (0 for a folding hinge). */
+  joint: [number, number, number];
+  radius: number;
+  problem: string | null;
+};
+
+/** One cut as the preview shows it. */
 export type FlexiPreviewJoint = {
   /** How far from the body's start along the axis, in mm, and its way of bending. */
   at: number;
@@ -1469,19 +2153,15 @@ export type FlexiPreviewJoint = {
   /** Why it cannot be made (then it is drawn red), and what to look out for though it can (drawn amber). */
   problem: string | null;
   warning: string | null;
-  /** The middle of the body's cross-section at the cut, and how wide and high that is. */
-  centre: [number, number, number];
-  width: number;
-  height: number;
-  /** Where the joint itself is, and how far round it it reaches in the plate's plane (0 for a folding hinge). */
-  joint: [number, number, number];
-  radius: number;
+  /** Its joints, one in each part of the body it crosses. */
+  parts: FlexiPreviewPart[];
 };
 
 export type FlexiPreview = {
   axis: FlexiAxis;
-  /** The axis as a direction in the scene, and where the body starts along it (scene coordinate) and how long it is. */
+  /** The axis and the side as directions in the scene, and where the body starts along the axis (scene coordinate) and how long it is. */
   normal: [number, number, number];
+  side: [number, number, number];
   start: number;
   length: number;
   joints: FlexiPreviewJoint[];
@@ -1491,9 +2171,6 @@ export type FlexiPreview = {
   fewer: boolean;
 };
 
-/** Cross-section pieces smaller than this (in mm²) at a cut are left out of counting the parts it crosses. */
-const CROSSED_PART = 1;
-
 /**
  * Where the joints would go and whether each fits, without making the links: for the preview drawn on the body while the
  * panel's numbers change. Every joint is checked on its own, so the preview can mark each one that does not fit.
@@ -1502,69 +2179,64 @@ export function previewSolid(runtime: ManifoldToplevel, body: ManifoldSolid, giv
   const created: { delete?: () => void }[] = [];
   try {
     const setup = flexiSetup(body, given, created);
-    const { axis, options, frame, local, bounds, length, placed } = setup;
+    const { axis, frame, local, bounds, length } = setup;
     const normal = frame.along;
+    const side = frame.side;
     const start = bounds.min[0];
-    const empty = (error: string | null): FlexiPreview => ({ axis, normal, start, length, joints: [], error, fewer: false });
-    let sites = placed;
-    let planned: (FlexiAnyPlan | FlexiError)[] = [];
-    let fewer = false;
-    if (sites) {
-      planned = planAll(runtime, local, sites, options, created);
-    } else {
-      let count = options.joints ?? setup.automaticCount();
-      const first = count;
-      for (;;) {
-        sites = setup.spread(count);
-        if (!sites) return empty(flexiErrorMessage({ code: "tooShort" }));
-        planned = planAll(runtime, local, sites, options, created);
-        const close = planned.some((entry) => "code" in entry && entry.code === "tooClose");
-        if (!close || options.joints !== undefined || count <= 1) break;
-        count -= 1;
-      }
-      fewer = count < first;
-    }
-    const alongUp = local.transform(ALONG_UP);
-    created.push(alongUp);
-    const world = (u: number, v: number, w: number): [number, number, number] => [
-      u * frame.along[0] + v * frame.side[0],
-      w,
-      u * frame.along[2] + v * frame.side[2],
+    const planned = planCuts(runtime, setup, created);
+    if (!planned) return { axis, normal, side, start, length, joints: [], error: flexiErrorMessage({ code: "tooShort" }), fewer: false };
+    const world = (point: [number, number, number]): [number, number, number] => [
+      point[0] * frame.along[0] + point[1] * frame.side[0],
+      point[2],
+      point[0] * frame.along[2] + point[1] * frame.side[2],
     ];
-    const joints = (sites ?? []).map((site, index): FlexiPreviewJoint => {
-      const section = alongUp.slice(site.u);
-      created.push(section);
-      const parts = section.decompose();
-      created.push(...parts);
-      const crossed = parts.filter((part) => part.area() > CROSSED_PART).length;
-      const box = section.isEmpty() ? null : (section.bounds() as Rect);
-      const vMid = box ? (box.min[0] + box.max[0]) / 2 : 0;
-      const wMid = box ? (box.min[1] + box.max[1]) / 2 : 0;
-      const entry = planned[index];
-      const at = site.u - start;
-      const outside = site.u <= bounds.min[0] + 1 || site.u >= bounds.max[0] - 1;
-      const problem = outside ? flexiErrorMessage({ code: "outside", joint: index + 1 }) : entry && "code" in entry ? flexiErrorMessage(entry) : null;
-      const plan = entry && !("code" in entry) ? entry : null;
-      const jointV = plan && "v" in plan.plan ? plan.plan.v : vMid;
-      const jointW = plan ? ("w" in plan.plan ? plan.plan.w : (plan.plan.bottom + plan.plan.top) / 2) : wMid;
-      const radius = !plan ? 0 : plan.bend === "side" || plan.bend === "chain" ? plan.plan.ring : plan.bend === "pin" ? plan.plan.eye : plan.bend === "rings" ? plan.plan.size / 2 : 0;
+    const joints = planned.cuts.map((cut, index): FlexiPreviewJoint => {
+      const outside = cut.u <= bounds.min[0] + 1 || cut.u >= bounds.max[0] - 1;
+      const parts = planned.sites
+        .map((site, place) => ({ site, entry: planned.planned[place] }))
+        .filter(({ site }) => site.cut === index)
+        .map(({ site, entry }): FlexiPreviewPart & { stacked: number } => {
+          const turned = intoCut(local, site);
+          if (turned !== local) created.push(turned);
+          const own = pieceAt(sectionPieces(turned, site.pivot[0], created).filter((piece) => piece.from < site.slab[1] && piece.to > site.slab[0]), site.pivot[1]);
+          const from = own ? Math.max(own.from, site.slab[0]) : site.slab[0];
+          const to = own ? Math.min(own.to, site.slab[1]) : site.slab[1];
+          const lowW = own?.low ?? bounds.min[2];
+          const highW = own?.high ?? bounds.max[2];
+          const plan = "code" in entry ? null : entry;
+          const jointV = plan && "v" in plan.plan ? plan.plan.v : (from + to) / 2;
+          const jointW = plan ? ("w" in plan.plan ? plan.plan.w : (plan.plan.bottom + plan.plan.top) / 2) : (lowW + highW) / 2;
+          const radius = !plan ? 0 : plan.bend === "side" || plan.bend === "chain" ? plan.plan.ring : plan.bend === "pin" ? plan.plan.eye : plan.bend === "rings" ? plan.plan.size / 2 : plan.bend === "ball" ? plan.plan.socket : 0;
+          const direction = pointOutOfCut([site.pivot[0] + 1, site.pivot[1], 0], site);
+          return {
+            centre: world(pointOutOfCut([site.pivot[0], (from + to) / 2, (lowW + highW) / 2], site)),
+            width: to - from,
+            height: highW - lowW,
+            normal: (() => {
+              const dir = world([direction[0] - site.pivot[0], direction[1] - site.pivot[1], 0]);
+              return [dir[0], 0, dir[2]] as [number, number, number];
+            })(),
+            joint: world(pointOutOfCut([site.pivot[0], jointV, jointW], site)),
+            radius,
+            problem: outside ? flexiErrorMessage({ code: "outside", joint: index + 1 }) : plan ? null : flexiErrorMessage(entry as FlexiError),
+            stacked: site.stacked,
+          };
+        });
+      const problem = outside ? flexiErrorMessage({ code: "outside", joint: index + 1 }) : parts.find((part) => part.problem)?.problem ?? (parts.length ? null : flexiErrorMessage({ code: "tooThin", joint: index + 1, value: 0 }));
+      const stacked = parts.find((part) => part.stacked > 1);
       return {
-        at,
-        bend: site.bend,
+        at: cut.u - start,
+        bend: cut.bend,
         problem,
-        warning: !problem && crossed > 1 ? t("flexi.warning.crossed", { joint: index + 1, parts: crossed }) : null,
-        centre: world(site.u, vMid, wMid),
-        width: box ? box.max[0] - box.min[0] : 0,
-        height: box ? box.max[1] - box.min[1] : 0,
-        joint: world(site.u, jointV, jointW),
-        radius,
+        warning: !problem && stacked ? t("flexi.warning.crossed", { joint: index + 1, parts: stacked.stacked }) : null,
+        parts: parts.map(({ stacked: _stacked, ...part }) => part),
       };
     });
-    return { axis, normal, start, length, joints, error: null, fewer };
+    return { axis, normal, side, start, length, joints, error: null, fewer: planned.fewer };
   } catch (error) {
     const box = body.boundingBox();
     const axis = given.axis ?? (box.max[0] - box.min[0] >= box.max[2] - box.min[2] ? "x" : "z");
-    return { axis, normal: frameFor(axis).along, start: 0, length: 0, joints: [], error: flexiErrorMessage({ code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") }), fewer: false };
+    return { axis, normal: frameFor(axis).along, side: frameFor(axis).side, start: 0, length: 0, joints: [], error: flexiErrorMessage({ code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") }), fewer: false };
   } finally {
     Array.from(new Set(created)).forEach(disposeManifold);
   }
@@ -1596,6 +2268,8 @@ export function flexiErrorMessage(error: FlexiError) {
       return t("flexi.error.empty", { link: error.joint });
     case "outside":
       return t("flexi.error.outside", { joint: error.joint });
+    case "fused":
+      return t("flexi.error.fused", { joint: error.joint });
     case "loose":
       return t("flexi.error.loose", { link: error.joint, pieces: error.value, from: millimetres(error.from), to: millimetres(error.to) });
     default:
@@ -1677,7 +2351,7 @@ export async function articulateShapes(targets: readonly WorkplaneShape[], given
 /** Where the joints on the selected bodies would go and whether each fits (previewSolid), without making the links. */
 export async function previewFlexiShapes(targets: readonly WorkplaneShape[], given: FlexiOptions): Promise<FlexiPreview> {
   const created: ManifoldSolid[] = [];
-  const failed = (error: string): FlexiPreview => ({ axis: given.axis ?? "x", normal: [1, 0, 0], start: 0, length: 0, joints: [], error, fewer: false });
+  const failed = (error: string): FlexiPreview => ({ axis: given.axis ?? "x", normal: [1, 0, 0], side: [0, 0, -1], start: 0, length: 0, joints: [], error, fewer: false });
   try {
     const runtime = await getManifoldRuntime();
     const built = flexiBody(runtime, targets, created);
@@ -1687,5 +2361,107 @@ export async function previewFlexiShapes(targets: readonly WorkplaneShape[], giv
     return failed(flexiErrorMessage({ code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") }));
   } finally {
     Array.from(new Set(created)).forEach(disposeManifold);
+  }
+}
+
+/** The clearances a test strip tries: the one set, a tenth of a millimetre less and more (never below the least allowed). */
+export function flexiTestClearances(clearance: number) {
+  const round = (value: number) => Math.round(value * 100) / 100;
+  return [round(Math.max(MIN_FLEXI_CLEARANCE, clearance - 0.1)), round(clearance), round(Math.min(MAX_FLEXI_CLEARANCE, clearance + 0.1))].filter((value, index, all) => all.indexOf(value) === index);
+}
+
+export type FlexiTestResult = { strips: { clearance: number; links: WorkplaneShape[] }[] } | { strips: null; error: string };
+
+/**
+ * A test strip before a long print, on the kernel: for each of a few clearances a short bar, `width` across and `height`
+ * high like the body where its joints go, cut in two with one joint as the options ask, lying in the scene from `beside`
+ * (x and z it starts at, and how far apart the bars lie across the axis). Each bar is a few joints' lengths long, longer
+ * where the joint needs it. The caller frees the links.
+ */
+export function flexiTestSolids(runtime: ManifoldToplevel, given: FlexiOptions, width: number, height: number, beside: { x: number; z: number; step: number }): { clearance: number; links: ManifoldSolid[] }[] | { error: FlexiError } {
+  const axis = given.axis ?? "x";
+  const strips: { clearance: number; links: ManifoldSolid[] }[] = [];
+  for (const [index, clearance] of flexiTestClearances(given.clearance).entries()) {
+    let made: ManifoldSolid[] | null = null;
+    let last: FlexiError | null = null;
+    for (const length of [3 * width + 10, 5 * width + 20, 8 * width + 30]) {
+      const size: [number, number, number] = axis === "x" ? [length, height, width] : [width, height, length];
+      const offset: [number, number, number] = axis === "x" ? [beside.x + length / 2, height / 2, beside.z + index * beside.step + width / 2] : [beside.x + index * beside.step + width / 2, height / 2, beside.z + length / 2];
+      const bar = runtime.Manifold.cube(size, true).translate(offset);
+      const result = articulateSolid(runtime, bar, { ...given, axis, clearance, joints: 1, cuts: undefined, start: undefined, end: undefined });
+      bar.delete();
+      if ("error" in result) {
+        last = result.error;
+        if (result.error.code === "tooShort" || result.error.code === "tooClose" || result.error.code === "empty") continue;
+        break;
+      }
+      made = result.links;
+      break;
+    }
+    if (!made) {
+      strips.forEach((strip) => strip.links.forEach(disposeManifold));
+      return { error: last ?? { code: "kernel" } };
+    }
+    strips.push({ clearance, links: made });
+  }
+  return strips;
+}
+
+/** The test strip's bars as bodies of the scene, named after their clearance (flexiTestSolids). */
+export async function flexiTestStrips(source: WorkplaneShape, given: FlexiOptions, width: number, height: number, beside: { x: number; z: number; step: number }): Promise<FlexiTestResult> {
+  const created: ManifoldSolid[] = [];
+  try {
+    const runtime = await getManifoldRuntime();
+    const solids = flexiTestSolids(runtime, given, width, height, beside);
+    if ("error" in solids) return { strips: null, error: flexiErrorMessage(solids.error) };
+    solids.forEach((strip) => created.push(...strip.links));
+    const strips: { clearance: number; links: WorkplaneShape[] }[] = [];
+    for (const [index, strip] of solids.entries()) {
+      const name = t("flexi.testName", { size: strip.clearance.toLocaleString(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }) });
+      const links: WorkplaneShape[] = [];
+      for (const [number, link] of strip.links.entries()) {
+        const shape = splitShapeFromWorldPositions(source, positionsOf(link.getMesh()), createLocalId(`flexi-test-${index + 1}-${number + 1}`), t("flexi.linkName", { name, number: number + 1 }));
+        if (!shape) return { strips: null, error: flexiErrorMessage({ code: "empty", joint: number + 1 }) };
+        links.push(canonicalizeShape({ ...shape, hidden: false }));
+      }
+      strips.push({ clearance: strip.clearance, links });
+    }
+    return { strips };
+  } catch (error) {
+    return { strips: null, error: flexiErrorMessage({ code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") }) };
+  } finally {
+    Array.from(new Set(created)).forEach(disposeManifold);
+  }
+}
+
+/** The size the panel's slider offers for a way of bending, in mm: knuckle, eye, tongue, ring or ball diameter. */
+export function flexiSizeRange(bend?: FlexiBend) {
+  switch (bend) {
+    case "pin":
+      return { min: 2 * MIN_PIN_EYE, max: 2 * MAX_PIN_EYE };
+    case "chain":
+      return { min: 2 * MIN_CHAIN_TONGUE, max: 18 };
+    case "rings":
+      return { min: MIN_RING_SIZE, max: 40 };
+    case "ball":
+      return { min: 2 * MIN_BALL, max: 14 };
+    default:
+      return { min: 2 * MIN_KNUCKLE, max: 2 * MAX_KNUCKLE };
+  }
+}
+
+/** About how wide and high a body should be where the joints go, in mm, for each way of bending (as the help texts say). */
+export function flexiNeeds(bend?: FlexiBend, foldStyle?: FlexiOptions["foldStyle"]) {
+  switch (bend) {
+    case "fold":
+      return foldStyle === "living" ? { width: 2, height: LIVING_WEB + 1 } : { width: 15, height: 5 };
+    case "chain":
+      return { width: 14, height: 7 };
+    case "rings":
+      return { width: MIN_RING_SIZE, height: MIN_RING_SIZE };
+    case "ball":
+      return { width: 11, height: 9 };
+    default:
+      return { width: 12, height: 6 };
   }
 }

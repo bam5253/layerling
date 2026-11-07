@@ -4,7 +4,7 @@ import { buildsDiffer, BUILD_ID, isBuildMessage, reportWorkerBuild } from "@/lib
 import { checkClearance, type ClearanceOptions, type ClearanceResult } from "@/lib/clearanceCheck";
 import { buildGroupedShapeFromSelection, exportSolidVolume, faceReadJoins, faceReadPositions, previewSplitConnectors, splitShapeIfCrossed, splitShapesByPlane, type ExportSolidVolume, type RebuildStretchedGroup, type GroupBuildResult, type SplitConnectorPreview, type SplitShapesOutcome } from "@/lib/editorBooleans";
 import { packValue, packedTransfer, unpackValue } from "@/lib/geometryTransfer";
-import { articulateShapes, type FlexiOptions, type FlexiShapesResult, previewFlexiShapes, type FlexiPreview } from "@/lib/flexiJoints";
+import { articulateShapes, type FlexiOptions, type FlexiShapesResult, previewFlexiShapes, type FlexiPreview, flexiTestStrips, type FlexiTestResult } from "@/lib/flexiJoints";
 import { lidForShapes, lidRoomsForShapes, lidTopForShapes, type LidOptions, type LidShapeResult } from "@/lib/lidTool";
 import { analyseMoldForShapes, moldForShapes, type MoldAnalysisResult, type MoldOptions, type MoldShapeResult } from "@/lib/moldTool";
 import { checkPrint, type PrintCheckOptions, type PrintCheckResult } from "@/lib/printCheck";
@@ -324,6 +324,13 @@ export function articulateShapesOffThread(targets: readonly WorkplaneShape[], op
   const onPage = () => articulateShapes([...targets], options);
   if (containsText([...targets])) return onPage();
   return runGeometryTask<FlexiShapesResult>("flexi", { targets: [...targets], options }, onPage, () => ({ links: null, error: t("status.computeTimedOut") }), signal);
+}
+
+/** flexiTestStrips (lib/flexiJoints.ts) off the page: short bars with one joint each, at a few clearances. */
+export function flexiTestStripsOffThread(source: WorkplaneShape, options: FlexiOptions, width: number, height: number, beside: { x: number; z: number; step: number }, signal?: AbortSignal): Promise<FlexiTestResult> {
+  const onPage = () => flexiTestStrips(source, options, width, height, beside);
+  if (containsText([source])) return onPage();
+  return runGeometryTask<FlexiTestResult>("flexiTest", { source, options, width, height, beside }, onPage, () => ({ strips: null, error: t("status.computeTimedOut") }), signal);
 }
 
 /**

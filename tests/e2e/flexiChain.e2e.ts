@@ -67,6 +67,12 @@ describe("flexi links like a chain (a crossbar through a tongue, real Manifold k
         created.push(both);
         expect(both.minGap(links[0], 1)).toBeGreaterThan(0.3);
       }
+      // A little twist about the body's axis (x).
+      for (const degrees of [-6, 6]) {
+        const twisted = links[1].translate([0, -chain.w, chain.v]).rotate([degrees, 0, 0]).translate([0, chain.w, -chain.v]);
+        created.push(twisted);
+        expect(twisted.minGap(links[0], 1)).toBeGreaterThan(0.05);
+      }
       // Turned well past the swing, the links run into each other.
       for (const tooFar of [turnUpright(90), turnAcross(90)]) {
         created.push(tooFar);

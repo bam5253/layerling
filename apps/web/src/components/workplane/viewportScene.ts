@@ -1612,8 +1612,11 @@ export function disposeViewportScene(scene: THREE.Object3D, renderer: Pick<THREE
 
 /** One joint of the Flexi panel as the view draws it: a plane across the body at the cut, coloured by whether it fits. */
 export type FlexiMark = {
-  /** How far from the body's start along the axis, in mm (what a drag changes). */
+  /** Which cut it belongs to (a cut crossing two parts of the body has a joint in each), and how far from the body's start along the axis that is, in mm (what a drag changes). */
+  cut: number;
   at: number;
+  /** The way its cut faces, in the scene: along the axis, or turned to follow the body. */
+  normal: readonly [number, number, number];
   /** The middle of the body's cross-section at the cut, and how wide (across the axis) and high it is. */
   centre: readonly [number, number, number];
   width: number;
@@ -1625,7 +1628,7 @@ export type FlexiMark = {
 };
 
 export type FlexiMarks = {
-  /** The axis the links follow, as a direction in the scene: x or z. */
+  /** The axis the links follow, as a direction in the scene: x or z (handles are dragged along it). */
   normal: readonly [number, number, number];
   joints: readonly FlexiMark[];
 };
@@ -1654,8 +1657,8 @@ export function syncFlexiMarks(state: ThreeState | null, marks: FlexiMarks | nul
     state.needsRender = true;
     return;
   }
-  const facing = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...marks.normal).normalize());
   marks.joints.forEach((mark, index) => {
+    const facing = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...mark.normal).normalize());
     const colour = FLEXI_MARK_COLOURS[mark.state];
     const highlighted = index === active;
     const root = new THREE.Group();

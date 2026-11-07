@@ -3,7 +3,7 @@ import type { PreparedImportedMeshDisplay } from "@/lib/importedMeshDisplay";
 import type { WorkplaneShape } from "@/types/layerling";
 
 /** What the page asks the geometry worker (workers/geometry.worker.ts) to work out. */
-export type GeometryTask = "group" | "split" | "splitConnectors" | "stl" | "obj" | "step" | "stepExport" | "meshExport" | "estimate" | "simplify" | "simplifyForget" | "meshOffset" | "openWall" | "face" | "flexi" | "flexiPreview" | "lid" | "lidTop" | "lidRooms" | "boltSplit" | "heightBands" | "mold" | "moldCheck" | "moldCheckForget" | "clearance" | "printCheck" | "layerCheck" | "overhangFigures" | "warm";
+export type GeometryTask = "group" | "split" | "splitConnectors" | "stl" | "obj" | "step" | "stepExport" | "meshExport" | "estimate" | "simplify" | "simplifyForget" | "meshOffset" | "openWall" | "face" | "flexi" | "flexiPreview" | "flexiTest" | "lid" | "lidTop" | "lidRooms" | "boltSplit" | "heightBands" | "mold" | "moldCheck" | "moldCheckForget" | "clearance" | "printCheck" | "layerCheck" | "overhangFigures" | "warm";
 
 export interface GeometryWorkerRequest {
   requestId: number;
@@ -40,6 +40,7 @@ export function resultMeshes(task: GeometryTask, result: unknown): Array<Importe
   if (task === "flexi") return ((result as { links?: WorkplaneShape[] | null }).links ?? []).map((link) => link.importedMesh);
   if (task === "heightBands") return ((result as { parts?: WorkplaneShape[] | null }).parts ?? []).map((part) => part.importedMesh);
   if (task === "boltSplit") return ((result as { parts?: WorkplaneShape[] | null }).parts ?? []).map((part) => part.importedMesh);
+  if (task === "flexiTest") return ((result as { strips?: { links: WorkplaneShape[] }[] | null }).strips ?? []).flatMap((strip) => strip.links.map((link) => link.importedMesh));
   if (task === "lid") {
     const made = result as { lid?: WorkplaneShape | null; magnets?: { posts?: WorkplaneShape[] } };
     return [made.lid?.importedMesh, ...(made.magnets?.posts ?? []).map((post) => post.importedMesh)];

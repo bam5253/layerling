@@ -4,7 +4,7 @@ import type { StretchOptions } from "@/lib/stretchPattern";
 import { splitBoltForShape, type BoltSplitOptions } from "@/lib/boltSplit";
 import { buildMessage } from "@/lib/buildStamp";
 import { checkClearance, type ClearanceOptions } from "@/lib/clearanceCheck";
-import { articulateShapes, type FlexiOptions, previewFlexiShapes } from "@/lib/flexiJoints";
+import { articulateShapes, type FlexiOptions, previewFlexiShapes, flexiTestStrips } from "@/lib/flexiJoints";
 import { lidForShapes, lidRoomsForShapes, lidTopForShapes, type LidOptions } from "@/lib/lidTool";
 import { analyseKeptMoldMaster, analyseMoldForShapes, forgetMoldMaster, moldForShapes, type MoldOptions } from "@/lib/moldTool";
 import { checkPrint, type PrintCheckOptions } from "@/lib/printCheck";
@@ -71,6 +71,9 @@ async function handleRequest(event: MessageEvent<GeometryWorkerRequest>) {
     } else if (request.task === "flexi") {
       const { targets, options } = args as { targets: WorkplaneShape[]; options: FlexiOptions };
       result = await articulateShapes(targets, options);
+    } else if (request.task === "flexiTest") {
+      const { source, options, width, height, beside } = args as { source: WorkplaneShape; options: FlexiOptions; width: number; height: number; beside: { x: number; z: number; step: number } };
+      result = await flexiTestStrips(source, options, width, height, beside);
     } else if (request.task === "flexiPreview") {
       const { targets, options } = args as { targets: WorkplaneShape[]; options: FlexiOptions };
       result = await previewFlexiShapes(targets, options);
