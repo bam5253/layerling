@@ -4234,6 +4234,92 @@ html[data-theme="dark"] .cable-channel-status.warning {
   margin: 0 2px 0 6px;
 }
 
+/* Flexi joints placed by hand: a row per joint, its note red (does not fit) or amber (look out). */
+.flexi-joint-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.flexi-joint-row {
+  display: grid;
+  gap: 3px;
+  padding: 5px 6px;
+  border: 1px solid rgba(47, 158, 91, 0.45);
+  border-radius: 7px;
+}
+
+.flexi-joint-row.warn {
+  border-color: rgba(217, 154, 6, 0.7);
+}
+
+.flexi-joint-row.bad {
+  border-color: rgba(214, 56, 59, 0.75);
+}
+
+.flexi-joint-fields {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.flexi-joint-fields strong {
+  min-width: 52px;
+  font-weight: 600;
+}
+
+.flexi-joint-fields input {
+  width: 62px;
+}
+
+.flexi-joint-fields select {
+  flex: 1;
+  min-width: 0;
+}
+
+.flexi-joint-remove {
+  display: inline-flex;
+  padding: 3px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.flexi-joint-note {
+  display: block;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #9a6a00;
+}
+
+.flexi-joint-row.bad .flexi-joint-note,
+.flexi-preview-status .bad {
+  color: #b3262d;
+}
+
+.flexi-joint-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.flexi-preview-status {
+  display: grid;
+  gap: 3px;
+}
+
+html[data-theme="dark"] .flexi-joint-note {
+  color: #f0c060;
+}
+
+html[data-theme="dark"] .flexi-joint-row.bad .flexi-joint-note,
+html[data-theme="dark"] .flexi-preview-status .bad {
+  color: #ff8a80;
+}
+
 .edge-modifier-error {
   margin-top: 12px;
   padding: 8px 9px;
@@ -10763,6 +10849,19 @@ html[data-theme="dark"] .rotation-angle-badge {
 
 .workplane-wrap.pivot-pick-mode .three-workplane-host {
   cursor: crosshair;
+}
+
+/* Flexi joints: a click on the body adds a joint, a joint's handle is dragged along the body. */
+.workplane-wrap.flexi-placing .three-workplane-host {
+  cursor: copy;
+}
+
+.workplane-wrap.flexi-handle-hover .three-workplane-host {
+  cursor: grab;
+}
+
+.workplane-wrap.flexi-handle-drag .three-workplane-host {
+  cursor: grabbing;
 }
 
 .shape-inspector {

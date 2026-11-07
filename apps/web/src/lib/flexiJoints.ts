@@ -66,12 +66,28 @@ export type FlexiOptions = {
   axis?: FlexiAxis;
   bend?: FlexiBend;
   joints?: number;
+  /** Joints placed by hand, in place of `joints`, `start` and `end`. */
+  cuts?: FlexiCut[];
   clearance: number;
   swing: number;
   size?: number;
   start?: number;
   end?: number;
 };
+
+/**
+ * A joint placed by hand: how far from the body's start along the axis it lies, in mm, and its own way of bending (left
+ * out: the options' bend), so one body can have links like a chain down its middle and pins at its legs.
+ */
+export type FlexiCut = { at: number; bend?: FlexiBend };
+
+const FLEXI_BENDS: readonly FlexiBend[] = ["side", "fold", "pin", "chain", "rings"];
+
+/** A way of bending as the panel or the AI names it, or null. */
+export function flexiBendOf(value: unknown): FlexiBend | null {
+  const bend = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return (FLEXI_BENDS as readonly string[]).includes(bend) ? (bend as FlexiBend) : null;
+}
 
 export const FLEXI_DEFAULTS: FlexiOptions = { clearance: 0.4, swing: 30 };
 export const MIN_FLEXI_CLEARANCE = 0.1;
@@ -155,7 +171,26 @@ export function normalizeFlexiOptions(value?: Partial<Record<keyof FlexiOptions,
   if (start !== null && start > 0) result.start = start;
   const end = finiteNumber(value?.end);
   if (end !== null && end > 0) result.end = end;
+  if (Array.isArray(value?.cuts)) {
+    const cuts = (value.cuts as unknown[])
+      .map((entry) => {
+        const record = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : { at: entry };
+        const at = finiteNumber(record.at);
+        const own = flexiBendOf(record.bend);
+        return at === null ? null : { at, ...(own && own !== (result.bend ?? "side") ? { bend: own } : {}) };
+      })
+      .filter((cut): cut is FlexiCut => cut !== null)
+      .sort((a, b) => a.at - b.at)
+      .slice(0, MAX_FLEXI_JOINTS);
+    if (cuts.length) result.cuts = cuts;
+  }
   return result;
+}
+
+/** The options one joint is made with: its own way of bending, the swing kept within what that allows, the size only for the main way. */
+export function flexiCutOptions(options: FlexiOptions, bend: FlexiBend): FlexiOptions {
+  if (bend === (options.bend ?? "side")) return { ...options, bend };
+  return { ...options, bend, size: undefined, swing: clamp(options.swing, MIN_FLEXI_SWING, flexiMaxSwing(bend)) };
 }
 
 /** The radial gap between two 45 degree cones that leaves `clearance` measured across their surfaces. */
@@ -264,7 +299,9 @@ export type FlexiError =
   | { code: "notClosed" | "tooShort" | "kernel"; message?: string }
   | { code: "tooThin" | "tooFlat" | "tooClose" | "empty"; joint: number; value?: number }
   | { code: "foldTooThin"; joint: number; value: number; need: number }
-  | { code: "foldTwoParts"; joint: number };
+  | { code: "foldTwoParts"; joint: number }
+  | { code: "outside"; joint: number }
+  | { code: "loose"; joint: number; value: number; from: number; to: number };
 
 type Frame = { along: [number, number, number]; side: [number, number, number] };
 
@@ -1199,7 +1236,15 @@ export function automaticRingJoints(length: number, size: number, clearance = FL
   return clamp(Math.floor(length / spacing) - 1, 1, 15);
 }
 
-export type FlexiResult = { links: ManifoldSolid[]; plans: FlexiJointPlan[]; folds: FlexiFoldPlan[]; pins: FlexiPinPlan[]; chains: FlexiChainPlan[]; rings: FlexiRingPlan[] } | { error: FlexiError };
+/** One joint's plan, with its way of bending. */
+export type FlexiAnyPlan =
+  | { bend: "side"; plan: FlexiJointPlan }
+  | { bend: "fold"; plan: FlexiFoldPlan }
+  | { bend: "pin"; plan: FlexiPinPlan }
+  | { bend: "chain"; plan: FlexiChainPlan }
+  | { bend: "rings"; plan: FlexiRingPlan };
+
+export type FlexiResult = { links: ManifoldSolid[]; joints: FlexiAnyPlan[]; plans: FlexiJointPlan[]; folds: FlexiFoldPlan[]; pins: FlexiPinPlan[]; chains: FlexiChainPlan[]; rings: FlexiRingPlan[] } | { error: FlexiError };
 
 /**
  * How many joints a body `length` long and `width` wide gets when none are asked for: as many as leave links long enough
@@ -1221,10 +1266,127 @@ export function automaticFoldJoints(length: number) {
   return clamp(Math.round(length / 11) - 1, 1, 15);
 }
 
+/** One joint planned on its own at `u`, with its own way of bending; errors name it as joint `joint`. */
+function planOne(runtime: ManifoldToplevel, local: ManifoldSolid, u: number, bend: FlexiBend, options: FlexiOptions, created: { delete?: () => void }[], joint: number): FlexiAnyPlan | FlexiError {
+  const own = flexiCutOptions(options, bend);
+  const planned =
+    bend === "fold"
+      ? planFolds(runtime, local, [u], own, created)
+      : bend === "pin"
+        ? planPins(runtime, local, [u], own, created)
+        : bend === "chain"
+          ? planChains(runtime, local, [u], own, created)
+          : bend === "rings"
+            ? planRings(runtime, local, [u], own, created)
+            : planJoints(runtime, local, [u], own, created);
+  if ("code" in planned) return "joint" in planned ? { ...planned, joint } : planned;
+  return { bend, plan: planned[0] } as FlexiAnyPlan;
+}
+
+/** How far apart two neighbouring joints of the same way of bending must be. */
+function sameSpacing(previous: FlexiAnyPlan, next: FlexiAnyPlan, clearance: number) {
+  switch (previous.bend) {
+    case "fold":
+      return flexiFoldSpacing(previous.plan, next.plan as FlexiFoldPlan, clearance);
+    case "chain":
+      return flexiChainSpacing(previous.plan, next.plan as FlexiChainPlan, clearance);
+    case "rings":
+      return flexiRingSpacing(previous.plan, next.plan as FlexiRingPlan);
+    default:
+      return flexiMinimumSpacing(previous.plan, next.plan as FlexiJointPlan | FlexiPinPlan, clearance);
+  }
+}
+
+/**
+ * How far apart two neighbouring joints must be: as their way of bending asks, or, for two different ways, half of what
+ * each asks of a joint like itself, and a millimetre more.
+ */
+export function flexiSpacing(previous: FlexiAnyPlan, next: FlexiAnyPlan, clearance: number) {
+  if (previous.bend === next.bend) return sameSpacing(previous, next, clearance);
+  return (sameSpacing(previous, previous, clearance) + sameSpacing(next, next, clearance)) / 2 + 1;
+}
+
+/**
+ * Every joint planned, each on its own, and each checked against the one before it: a plan, or why it does not fit. A
+ * joint too close to the one before is marked, not the one before.
+ */
+function planAll(runtime: ManifoldToplevel, local: ManifoldSolid, sites: readonly { u: number; bend: FlexiBend }[], options: FlexiOptions, created: { delete?: () => void }[]) {
+  const planned: (FlexiAnyPlan | FlexiError)[] = sites.map((site, index) => planOne(runtime, local, site.u, site.bend, options, created, index + 1));
+  for (let index = 1; index < planned.length; index += 1) {
+    const previous = planned[index - 1];
+    const next = planned[index];
+    if ("code" in previous || "code" in next) continue;
+    const need = flexiSpacing(previous, next, options.clearance);
+    if (next.plan.u - previous.plan.u < need) planned[index] = { code: "tooClose", joint: index + 1, value: need };
+  }
+  return planned;
+}
+
+/** The two sides of one joint, as its way of bending makes them. */
+function sidesOf(runtime: ManifoldToplevel, joint: FlexiAnyPlan, clearance: number, low: number, high: number, far: number, created: { delete?: () => void }[]): { a: ManifoldSolid; b: ManifoldSolid; addA?: ManifoldSolid; addB?: ManifoldSolid } {
+  switch (joint.bend) {
+    case "fold":
+      return foldSides(runtime, joint.plan, clearance, low, high, far, created);
+    case "pin":
+      return pinSides(runtime, joint.plan, clearance, low, high, far, created);
+    case "chain":
+      return chainSides(runtime, joint.plan, clearance, low, high, far, created);
+    case "rings":
+      return ringSides(runtime, joint.plan, far, created);
+    default:
+      return jointSides(runtime, joint.plan, clearance, low, high, far, created);
+  }
+}
+
+/** Pieces of a link smaller than this (in mm³) are crumbs of the cut, dropped; larger ones would fall out once printed. */
+const LOOSE_CRUMB = 0.5;
+
+/** The body in the joint frame and where its joints go, as `given` asks: by hand, or spread along it. */
+function flexiSetup(body: ManifoldSolid, given: FlexiOptions, created: { delete?: () => void }[]) {
+  const box = body.boundingBox();
+  const axis = given.axis ?? (box.max[0] - box.min[0] >= box.max[2] - box.min[2] ? "x" : "z");
+  const options = { ...given, axis };
+  const frame = frameFor(axis);
+  const local = body.transform(toFrame(frame));
+  created.push(local);
+  const bounds = local.boundingBox();
+  const length = bounds.max[0] - bounds.min[0];
+  const width = bounds.max[1] - bounds.min[1];
+  const low = bounds.min[2] - 1;
+  const high = bounds.max[2] + 1;
+  const far = 4 * Math.hypot(length, width, high - low) + 20;
+  const bend = options.bend ?? "side";
+  const automaticCount = () =>
+    bend === "fold"
+      ? automaticFoldJoints(length)
+      : bend === "pin"
+        ? automaticPinJoints(length, width, options.clearance, options.swing)
+        : bend === "chain"
+          ? automaticChainJoints(length, width, options.clearance, options.swing)
+          : bend === "rings"
+            ? automaticRingJoints(length, Math.min(width, high - low - 2), options.clearance, options.swing)
+            : automaticFlexiJoints(length, width, options.clearance, options.swing);
+  /** The joints' places for `count` joints spread along the body, or null where they do not fit along it. */
+  const spread = (count: number) => {
+    const positions = flexiJointPositions(bounds.min[0], bounds.max[0], count, options.start, options.end);
+    if (positions.some((u) => u <= bounds.min[0] + 1 || u >= bounds.max[0] - 1) || positions.some((u, index) => index > 0 && u <= positions[index - 1])) return null;
+    return positions.map((u) => ({ u, bend }));
+  };
+  const placed = options.cuts?.length ? options.cuts.map((cut) => ({ u: bounds.min[0] + cut.at, bend: cut.bend ?? bend })) : null;
+  return { axis, options, frame, local, bounds, length, low, high, far, bend, automaticCount, spread, placed };
+}
+
+/** The first joint placed by hand that lies off the body's ends (counted from 1), or 0. */
+function placedOutside(placed: readonly { u: number }[], bounds: { min: number[] | readonly number[]; max: number[] | readonly number[] }) {
+  const index = placed.findIndex((site) => site.u <= bounds.min[0] + 1 || site.u >= bounds.max[0] - 1);
+  return index + 1;
+}
+
 /**
  * Cuts a closed body (in the scene's coordinates) into links with a joint between each two, as `options` asks. The
  * links come back in the scene's coordinates, from the body's start along the axis to its end; the caller frees them.
- * Without a joint count, fewer joints are tried when the ones the size suggests lie too close.
+ * Without a joint count, fewer joints are tried when the ones the size suggests lie too close. A link that would fall
+ * apart, because a cut runs through a part of the body beside the joint as well, is refused.
  */
 export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, given: FlexiOptions): FlexiResult {
   const created: { delete?: () => void }[] = [];
@@ -1232,66 +1394,37 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
   const links: ManifoldSolid[] = [];
   let handedOver = false;
   try {
-    const box = body.boundingBox();
-    const axis = given.axis ?? (box.max[0] - box.min[0] >= box.max[2] - box.min[2] ? "x" : "z");
-    const options = { ...given, axis };
-    const frame = frameFor(axis);
-    const local = body.transform(toFrame(frame));
-    created.push(local);
-    const bounds = local.boundingBox();
-    const length = bounds.max[0] - bounds.min[0];
-    const width = bounds.max[1] - bounds.min[1];
-    const low = bounds.min[2] - 1;
-    const high = bounds.max[2] + 1;
-    const far = 4 * Math.hypot(length, width, high - low) + 20;
-    const fold = options.bend === "fold";
-    const pin = options.bend === "pin";
-    const chain = options.bend === "chain";
-    const rings = options.bend === "rings";
-    let count =
-      options.joints ??
-      (fold
-        ? automaticFoldJoints(length)
-        : pin
-          ? automaticPinJoints(length, width, options.clearance, options.swing)
-          : chain
-            ? automaticChainJoints(length, width, options.clearance, options.swing)
-            : rings
-              ? automaticRingJoints(length, Math.min(width, high - low - 2), options.clearance, options.swing)
-              : automaticFlexiJoints(length, width, options.clearance, options.swing));
-    let plans: FlexiJointPlan[] | FlexiFoldPlan[] | FlexiPinPlan[] | FlexiChainPlan[] | FlexiRingPlan[] | FlexiError;
-    for (;;) {
-      const positions = flexiJointPositions(bounds.min[0], bounds.max[0], count, options.start, options.end);
-      if (positions.some((u) => u <= bounds.min[0] + 1 || u >= bounds.max[0] - 1) || positions.some((u, index) => index > 0 && u <= positions[index - 1])) {
-        return { error: { code: "tooShort" } };
+    const setup = flexiSetup(body, given, created);
+    const { options, frame, local, bounds, low, high, far, placed } = setup;
+    let joints: FlexiAnyPlan[];
+    if (placed) {
+      const outside = placedOutside(placed, bounds);
+      if (outside) return { error: { code: "outside", joint: outside } };
+      const planned = planAll(runtime, local, placed, options, created);
+      const failed = planned.find((entry): entry is FlexiError => "code" in entry);
+      if (failed) return { error: failed };
+      joints = planned as FlexiAnyPlan[];
+    } else {
+      let count = options.joints ?? setup.automaticCount();
+      for (;;) {
+        const sites = setup.spread(count);
+        if (!sites) return { error: { code: "tooShort" } };
+        const planned = planAll(runtime, local, sites, options, created);
+        const failed = planned.find((entry): entry is FlexiError => "code" in entry);
+        if (!failed) {
+          joints = planned as FlexiAnyPlan[];
+          break;
+        }
+        if (failed.code !== "tooClose" || options.joints !== undefined || count <= 1) return { error: failed };
+        count -= 1;
       }
-      plans = fold
-        ? planFolds(runtime, local, positions, options, created)
-        : pin
-          ? planPins(runtime, local, positions, options, created)
-          : chain
-            ? planChains(runtime, local, positions, options, created)
-            : rings
-              ? planRings(runtime, local, positions, options, created)
-              : planJoints(runtime, local, positions, options, created);
-      if (!("code" in plans) || plans.code !== "tooClose" || options.joints !== undefined || count <= 1) break;
-      count -= 1;
     }
-    if ("code" in plans) return { error: plans };
 
     // Each joint's two sides: the regions of the links before and after it, and for ring links the rings added to them.
-    const sides: { a: ManifoldSolid; b: ManifoldSolid; addA?: ManifoldSolid; addB?: ManifoldSolid }[] = fold
-      ? (plans as FlexiFoldPlan[]).map((plan) => foldSides(runtime, plan, options.clearance, low, high, far, created))
-      : pin
-        ? (plans as FlexiPinPlan[]).map((plan) => pinSides(runtime, plan, options.clearance, low, high, far, created))
-        : chain
-          ? (plans as FlexiChainPlan[]).map((plan) => chainSides(runtime, plan, options.clearance, low, high, far, created))
-          : rings
-            ? (plans as FlexiRingPlan[]).map((plan) => ringSides(runtime, plan, far, created))
-            : (plans as FlexiJointPlan[]).map((plan) => jointSides(runtime, plan, options.clearance, low, high, far, created));
-    for (let index = 0; index <= plans.length; index += 1) {
+    const sides = joints.map((joint) => sidesOf(runtime, joint, options.clearance, low, high, far, created));
+    for (let index = 0; index <= joints.length; index += 1) {
       const before = index > 0 ? sides[index - 1].b : null;
-      const after = index < plans.length ? sides[index].a : null;
+      const after = index < joints.length ? sides[index].a : null;
       let region = before ?? after;
       if (before && after) {
         region = before.intersect(after);
@@ -1300,23 +1433,140 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
       const cut = local.intersect(region as ManifoldSolid);
       created.push(cut);
       if (cut.status() !== "NoError" || cut.volume() <= 1e-3) return { error: { code: "empty", joint: index + 1 } };
-      const added = [index > 0 ? sides[index - 1].addB : undefined, index < plans.length ? sides[index].addA : undefined].filter((part): part is ManifoldSolid => Boolean(part));
-      const link = added.length ? runtime.Manifold.union([cut, ...added]) : cut;
+      const added = [index > 0 ? sides[index - 1].addB : undefined, index < joints.length ? sides[index].addA : undefined].filter((part): part is ManifoldSolid => Boolean(part));
+      let link = added.length ? runtime.Manifold.union([cut, ...added]) : cut;
       created.push(link);
       if (link.status() !== "NoError") return { error: { code: "empty", joint: index + 1 } };
+      // A cut through a part of the body beside the joint leaves pieces of it with nothing to hold them.
+      const pieces = link.decompose();
+      created.push(...pieces);
+      if (pieces.length > 1) {
+        const ordered = [...pieces].sort((first, second) => second.volume() - first.volume());
+        const loose = ordered.slice(1).filter((piece) => piece.volume() > LOOSE_CRUMB);
+        if (loose.length) {
+          const box = loose[0].boundingBox();
+          return { error: { code: "loose", joint: index + 1, value: loose.length + 1, from: box.min[0] - bounds.min[0], to: box.max[0] - bounds.min[0] } };
+        }
+        link = ordered[0];
+      }
       links.push(link.transform(toWorld(frame)));
     }
     handedOver = true;
-    const none = { plans: [], folds: [], pins: [], chains: [], rings: [] };
-    if (fold) return { ...none, links, folds: plans as FlexiFoldPlan[] };
-    if (pin) return { ...none, links, pins: plans as FlexiPinPlan[] };
-    if (chain) return { ...none, links, chains: plans as FlexiChainPlan[] };
-    if (rings) return { ...none, links, rings: plans as FlexiRingPlan[] };
-    return { ...none, links, plans: plans as FlexiJointPlan[] };
+    const of = <B extends FlexiBend>(bend: B) => joints.filter((joint) => joint.bend === bend).map((joint) => joint.plan) as Extract<FlexiAnyPlan, { bend: B }>["plan"][];
+    return { links, joints, plans: of("side"), folds: of("fold"), pins: of("pin"), chains: of("chain"), rings: of("rings") };
   } catch (error) {
     return { error: { code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") } };
   } finally {
     Array.from(new Set(handedOver ? created : [...created, ...links])).forEach(disposeManifold);
+  }
+}
+
+/** One joint as the preview shows it, in the scene's coordinates. */
+export type FlexiPreviewJoint = {
+  /** How far from the body's start along the axis, in mm, and its way of bending. */
+  at: number;
+  bend: FlexiBend;
+  /** Why it cannot be made (then it is drawn red), and what to look out for though it can (drawn amber). */
+  problem: string | null;
+  warning: string | null;
+  /** The middle of the body's cross-section at the cut, and how wide and high that is. */
+  centre: [number, number, number];
+  width: number;
+  height: number;
+  /** Where the joint itself is, and how far round it it reaches in the plate's plane (0 for a folding hinge). */
+  joint: [number, number, number];
+  radius: number;
+};
+
+export type FlexiPreview = {
+  axis: FlexiAxis;
+  /** The axis as a direction in the scene, and where the body starts along it (scene coordinate) and how long it is. */
+  normal: [number, number, number];
+  start: number;
+  length: number;
+  joints: FlexiPreviewJoint[];
+  /** Why no joints can go anywhere (then there are none), or null. */
+  error: string | null;
+  /** Fewer joints than the size first suggested, as the ones it suggested lie too close. */
+  fewer: boolean;
+};
+
+/** Cross-section pieces smaller than this (in mm²) at a cut are left out of counting the parts it crosses. */
+const CROSSED_PART = 1;
+
+/**
+ * Where the joints would go and whether each fits, without making the links: for the preview drawn on the body while the
+ * panel's numbers change. Every joint is checked on its own, so the preview can mark each one that does not fit.
+ */
+export function previewSolid(runtime: ManifoldToplevel, body: ManifoldSolid, given: FlexiOptions): FlexiPreview {
+  const created: { delete?: () => void }[] = [];
+  try {
+    const setup = flexiSetup(body, given, created);
+    const { axis, options, frame, local, bounds, length, placed } = setup;
+    const normal = frame.along;
+    const start = bounds.min[0];
+    const empty = (error: string | null): FlexiPreview => ({ axis, normal, start, length, joints: [], error, fewer: false });
+    let sites = placed;
+    let planned: (FlexiAnyPlan | FlexiError)[] = [];
+    let fewer = false;
+    if (sites) {
+      planned = planAll(runtime, local, sites, options, created);
+    } else {
+      let count = options.joints ?? setup.automaticCount();
+      const first = count;
+      for (;;) {
+        sites = setup.spread(count);
+        if (!sites) return empty(flexiErrorMessage({ code: "tooShort" }));
+        planned = planAll(runtime, local, sites, options, created);
+        const close = planned.some((entry) => "code" in entry && entry.code === "tooClose");
+        if (!close || options.joints !== undefined || count <= 1) break;
+        count -= 1;
+      }
+      fewer = count < first;
+    }
+    const alongUp = local.transform(ALONG_UP);
+    created.push(alongUp);
+    const world = (u: number, v: number, w: number): [number, number, number] => [
+      u * frame.along[0] + v * frame.side[0],
+      w,
+      u * frame.along[2] + v * frame.side[2],
+    ];
+    const joints = (sites ?? []).map((site, index): FlexiPreviewJoint => {
+      const section = alongUp.slice(site.u);
+      created.push(section);
+      const parts = section.decompose();
+      created.push(...parts);
+      const crossed = parts.filter((part) => part.area() > CROSSED_PART).length;
+      const box = section.isEmpty() ? null : (section.bounds() as Rect);
+      const vMid = box ? (box.min[0] + box.max[0]) / 2 : 0;
+      const wMid = box ? (box.min[1] + box.max[1]) / 2 : 0;
+      const entry = planned[index];
+      const at = site.u - start;
+      const outside = site.u <= bounds.min[0] + 1 || site.u >= bounds.max[0] - 1;
+      const problem = outside ? flexiErrorMessage({ code: "outside", joint: index + 1 }) : entry && "code" in entry ? flexiErrorMessage(entry) : null;
+      const plan = entry && !("code" in entry) ? entry : null;
+      const jointV = plan && "v" in plan.plan ? plan.plan.v : vMid;
+      const jointW = plan ? ("w" in plan.plan ? plan.plan.w : (plan.plan.bottom + plan.plan.top) / 2) : wMid;
+      const radius = !plan ? 0 : plan.bend === "side" || plan.bend === "chain" ? plan.plan.ring : plan.bend === "pin" ? plan.plan.eye : plan.bend === "rings" ? plan.plan.size / 2 : 0;
+      return {
+        at,
+        bend: site.bend,
+        problem,
+        warning: !problem && crossed > 1 ? t("flexi.warning.crossed", { joint: index + 1, parts: crossed }) : null,
+        centre: world(site.u, vMid, wMid),
+        width: box ? box.max[0] - box.min[0] : 0,
+        height: box ? box.max[1] - box.min[1] : 0,
+        joint: world(site.u, jointV, jointW),
+        radius,
+      };
+    });
+    return { axis, normal, start, length, joints, error: null, fewer };
+  } catch (error) {
+    const box = body.boundingBox();
+    const axis = given.axis ?? (box.max[0] - box.min[0] >= box.max[2] - box.min[2] ? "x" : "z");
+    return { axis, normal: frameFor(axis).along, start: 0, length: 0, joints: [], error: flexiErrorMessage({ code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") }), fewer: false };
+  } finally {
+    Array.from(new Set(created)).forEach(disposeManifold);
   }
 }
 
@@ -1344,6 +1594,10 @@ export function flexiErrorMessage(error: FlexiError) {
       return t("flexi.error.tooClose", { joint: error.joint, size: millimetres(error.value) });
     case "empty":
       return t("flexi.error.empty", { link: error.joint });
+    case "outside":
+      return t("flexi.error.outside", { joint: error.joint });
+    case "loose":
+      return t("flexi.error.loose", { link: error.joint, pieces: error.value, from: millimetres(error.from), to: millimetres(error.to) });
     default:
       return error.message ? t("flexi.error.kernel", { message: error.message }) : t("flexi.error.kernelUnknown");
   }
@@ -1366,33 +1620,42 @@ export type FlexiShapesResult =
  * The selected bodies made into links: the solids joined, the holes among them cut away, then cut into links with joints
  * between them. The links are meshes named after the first body and keep its colour.
  */
-export async function articulateShapes(targets: readonly WorkplaneShape[], given: FlexiOptions): Promise<FlexiShapesResult> {
+/** The selected bodies as one closed solid: the solids joined, the holes among them cut away; or why not. */
+function flexiBody(runtime: ManifoldToplevel, targets: readonly WorkplaneShape[], created: ManifoldSolid[]): { body: ManifoldSolid; source: WorkplaneShape } | { error: string } {
   const solids = targets.filter((shape) => !shape.hole && !isNonSolidShape(shape));
   const holes = targets.filter((shape) => shape.hole);
-  if (!solids.length) return { links: null, error: t("flexi.error.needsBody") };
+  if (!solids.length) return { error: t("flexi.error.needsBody") };
+  const closed = (part: ManifoldSolid | null): part is ManifoldSolid => Boolean(part && part.status() === "NoError" && part.numTri() > 0);
+  const builtParts = solids.map((shape) => shapeToManifoldSolid(runtime, shape, created));
+  const builtCutters = holes.map((shape) => shapeToManifoldSolid(runtime, shape, created));
+  const parts = builtParts.filter(closed);
+  const cutters = builtCutters.filter(closed);
+  if (parts.length !== builtParts.length || cutters.length !== builtCutters.length) return { error: flexiErrorMessage({ code: "notClosed" }) };
+  let body = parts.length === 1 ? parts[0] : runtime.Manifold.union(parts);
+  created.push(body);
+  if (cutters.length) {
+    const cut = runtime.Manifold.union(cutters);
+    created.push(cut);
+    body = body.subtract(cut);
+    created.push(body);
+  }
+  return { body, source: solids[0] };
+}
+
+/**
+ * The selected bodies made into links: the solids joined, the holes among them cut away, then cut into links with joints
+ * between them. The links are meshes named after the first body and keep its colour.
+ */
+export async function articulateShapes(targets: readonly WorkplaneShape[], given: FlexiOptions): Promise<FlexiShapesResult> {
   const created: ManifoldSolid[] = [];
   try {
     const runtime = await getManifoldRuntime();
-    const closed = (part: ManifoldSolid | null): part is ManifoldSolid => Boolean(part && part.status() === "NoError" && part.numTri() > 0);
-    const builtParts = solids.map((shape) => shapeToManifoldSolid(runtime, shape, created));
-    const builtCutters = holes.map((shape) => shapeToManifoldSolid(runtime, shape, created));
-    const parts = builtParts.filter(closed);
-    const cutters = builtCutters.filter(closed);
-    if (parts.length !== builtParts.length || cutters.length !== builtCutters.length) {
-      return { links: null, error: flexiErrorMessage({ code: "notClosed" }) };
-    }
-    let body = parts.length === 1 ? parts[0] : runtime.Manifold.union(parts);
-    created.push(body);
-    if (cutters.length) {
-      const cut = runtime.Manifold.union(cutters);
-      created.push(cut);
-      body = body.subtract(cut);
-      created.push(body);
-    }
+    const built = flexiBody(runtime, targets, created);
+    if ("error" in built) return { links: null, error: built.error };
+    const { body, source } = built;
     const result = articulateSolid(runtime, body, given);
     if ("error" in result) return { links: null, error: flexiErrorMessage(result.error) };
     created.push(...result.links);
-    const source = solids[0];
     const links: WorkplaneShape[] = [];
     for (const [index, link] of result.links.entries()) {
       const mesh = link.getMesh();
@@ -1400,12 +1663,28 @@ export async function articulateShapes(targets: readonly WorkplaneShape[], given
       if (!shape) return { links: null, error: flexiErrorMessage({ code: "empty", joint: index + 1 }) };
       links.push(canonicalizeShape({ ...shape, hidden: false }));
     }
-    const swing = Math.min(...[...result.plans, ...result.folds, ...result.pins, ...result.chains, ...result.rings].map((plan) => (plan.swing * 180) / Math.PI));
+    const swing = Math.min(...result.joints.map((joint) => (joint.plan.swing * 180) / Math.PI));
     const box = body.boundingBox();
     const axis = given.axis ?? (box.max[0] - box.min[0] >= box.max[2] - box.min[2] ? "x" : "z");
-    return { links, joints: result.plans.length + result.folds.length + result.pins.length + result.chains.length + result.rings.length, swing: Math.round(swing), axis, bend: given.bend ?? "side" };
+    return { links, joints: result.joints.length, swing: Math.round(swing), axis, bend: given.bend ?? "side" };
   } catch (error) {
     return { links: null, error: flexiErrorMessage({ code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") }) };
+  } finally {
+    Array.from(new Set(created)).forEach(disposeManifold);
+  }
+}
+
+/** Where the joints on the selected bodies would go and whether each fits (previewSolid), without making the links. */
+export async function previewFlexiShapes(targets: readonly WorkplaneShape[], given: FlexiOptions): Promise<FlexiPreview> {
+  const created: ManifoldSolid[] = [];
+  const failed = (error: string): FlexiPreview => ({ axis: given.axis ?? "x", normal: [1, 0, 0], start: 0, length: 0, joints: [], error, fewer: false });
+  try {
+    const runtime = await getManifoldRuntime();
+    const built = flexiBody(runtime, targets, created);
+    if ("error" in built) return failed(built.error);
+    return previewSolid(runtime, built.body, given);
+  } catch (error) {
+    return failed(flexiErrorMessage({ code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") }));
   } finally {
     Array.from(new Set(created)).forEach(disposeManifold);
   }

@@ -162,6 +162,10 @@ export function createThreeScene(host: HTMLDivElement): ThreeState {
   const splitLayer = new THREE.Group();
   splitLayer.name = "SplitPlane";
   splitLayer.layers.set(RENDER_LAYER_PREVIEWS);
+  const flexiLayer = new THREE.Group();
+  flexiLayer.name = "FlexiJoints";
+  flexiLayer.layers.set(RENDER_LAYER_PREVIEWS);
+  flexiLayer.visible = false;
   const transformGuideLayer = new THREE.Group();
   transformGuideLayer.name = "TransformGuides";
   transformGuideLayer.layers.set(RENDER_LAYER_HELPERS);
@@ -177,7 +181,7 @@ export function createThreeScene(host: HTMLDivElement): ThreeState {
   const modifierLayer = new THREE.Group();
   modifierLayer.name = "EdgeModifier";
   modifierLayer.layers.set(RENDER_LAYER_MODIFIERS);
-  scene.add(workplaneLayer, workplanePreviewLayer, shapeLayer, helperLayer, splitLayer, transformGuideLayer, moveDimensionLayer, originDimensionLayer, cornerRulerLayer, modifierLayer);
+  scene.add(workplaneLayer, workplanePreviewLayer, shapeLayer, helperLayer, splitLayer, flexiLayer, transformGuideLayer, moveDimensionLayer, originDimensionLayer, cornerRulerLayer, modifierLayer);
 
   const raycaster = new THREE.Raycaster();
   raycaster.params.Line = { threshold: 1.15 };
@@ -215,6 +219,7 @@ export function createThreeScene(host: HTMLDivElement): ThreeState {
     shapeLayer,
     helperLayer,
     splitLayer,
+    flexiLayer,
     transformGuideLayer,
     moveDimensionLayer,
     originDimensionLayer,
@@ -1603,4 +1608,112 @@ export function disposeViewportScene(scene: THREE.Object3D, renderer: Pick<THREE
   unwatchCachedGeometries(scene);
   renderer.dispose();
   renderer.forceContextLoss();
+}
+
+/** One joint of the Flexi panel as the view draws it: a plane across the body at the cut, coloured by whether it fits. */
+export type FlexiMark = {
+  /** How far from the body's start along the axis, in mm (what a drag changes). */
+  at: number;
+  /** The middle of the body's cross-section at the cut, and how wide (across the axis) and high it is. */
+  centre: readonly [number, number, number];
+  width: number;
+  height: number;
+  /** Where the joint is, and how far round it it reaches in the plate's plane (0: no ring drawn). */
+  joint: readonly [number, number, number];
+  radius: number;
+  state: "ok" | "warn" | "bad" | "checking";
+};
+
+export type FlexiMarks = {
+  /** The axis the links follow, as a direction in the scene: x or z. */
+  normal: readonly [number, number, number];
+  joints: readonly FlexiMark[];
+};
+
+const FLEXI_MARK_COLOURS: Record<FlexiMark["state"], string> = { ok: "#2f9e5b", warn: "#d99a06", bad: "#d6383b", checking: "#8a93a3" };
+
+/** The size of a joint's handle, in mm: large enough to grab, not larger than the cut it sits over. */
+export function flexiHandleRadius(mark: Pick<FlexiMark, "width" | "height">) {
+  return Math.max(1.4, Math.min(3.5, (mark.width + mark.height) / 14));
+}
+
+/** Where a joint's handle sits: above the middle of the cut. */
+export function flexiHandleCentre(mark: FlexiMark): [number, number, number] {
+  return [mark.centre[0], mark.centre[1] + mark.height / 2 + 2.5 * flexiHandleRadius(mark), mark.centre[2]];
+}
+
+/**
+ * The Flexi panel's joints drawn on the body: each cut as a see-through plane with its outline, the joint's reach as a
+ * ring round it, and above it a ball to drag it along the body by. `active` is the joint under the pointer or dragged.
+ */
+export function syncFlexiMarks(state: ThreeState | null, marks: FlexiMarks | null, active: number | null = null) {
+  if (!state) return;
+  disposeChildren(state.flexiLayer);
+  if (!marks || !marks.joints.length) {
+    state.flexiLayer.visible = false;
+    state.needsRender = true;
+    return;
+  }
+  const facing = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...marks.normal).normalize());
+  marks.joints.forEach((mark, index) => {
+    const colour = FLEXI_MARK_COLOURS[mark.state];
+    const highlighted = index === active;
+    const root = new THREE.Group();
+    const width = Math.max(2, mark.width + 3);
+    const height = Math.max(2, mark.height + 3);
+    const surface = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, height),
+      new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: highlighted ? 0.42 : 0.26, side: THREE.DoubleSide, depthTest: false, depthWrite: false }),
+    );
+    surface.position.set(...mark.centre);
+    surface.quaternion.copy(facing);
+    surface.renderOrder = 900;
+    const border = new THREE.LineSegments(new THREE.EdgesGeometry(surface.geometry), new THREE.LineBasicMaterial({ color: colour, transparent: true, opacity: 0.95, depthTest: false }));
+    border.position.copy(surface.position);
+    border.quaternion.copy(facing);
+    border.renderOrder = 901;
+    root.add(surface, border);
+    if (mark.radius > 0) {
+      const ring = new THREE.LineLoop(
+        new THREE.BufferGeometry().setFromPoints(Array.from({ length: 48 }, (_, step) => {
+          const angle = (step / 48) * Math.PI * 2;
+          return new THREE.Vector3(Math.cos(angle) * mark.radius, 0, Math.sin(angle) * mark.radius);
+        })),
+        new THREE.LineBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.9, depthTest: false }),
+      );
+      ring.position.set(...mark.joint);
+      ring.renderOrder = 902;
+      root.add(ring);
+    }
+    const radius = flexiHandleRadius(mark);
+    const handleAt = flexiHandleCentre(mark);
+    const stem = new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(mark.centre[0], mark.centre[1] + mark.height / 2 + 1.5, mark.centre[2]), new THREE.Vector3(...handleAt)]),
+      new THREE.LineBasicMaterial({ color: colour, depthTest: false }),
+    );
+    stem.renderOrder = 903;
+    const handle = new THREE.Mesh(
+      new THREE.SphereGeometry(highlighted ? radius * 1.2 : radius, 20, 12),
+      new THREE.MeshBasicMaterial({ color: highlighted ? "#ffffff" : colour, depthTest: false }),
+    );
+    handle.position.set(...handleAt);
+    handle.renderOrder = 904;
+    // A white rim round the ball, so its colour reads on a body of the same colour (a red joint on a red body).
+    const rim = new THREE.Mesh(
+      new THREE.SphereGeometry((highlighted ? radius * 1.2 : radius) * 1.3, 20, 12),
+      new THREE.MeshBasicMaterial({ color: "#ffffff", side: THREE.BackSide, depthTest: false }),
+    );
+    rim.position.set(...handleAt);
+    rim.renderOrder = 903;
+    root.add(rim);
+    // A larger invisible ball takes the pointer, the drawn one alone is a small target.
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.8, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.position.set(...handleAt);
+    hit.userData.flexiHandle = index;
+    root.add(stem, handle, hit);
+    root.traverse((child) => child.layers.set(RENDER_LAYER_PREVIEWS));
+    state.flexiLayer.add(root);
+  });
+  state.flexiLayer.visible = true;
+  state.needsRender = true;
 }

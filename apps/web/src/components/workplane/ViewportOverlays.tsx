@@ -86,6 +86,7 @@ export type ThreeState = {
   shapeLayer: THREE.Group;
   helperLayer: THREE.Group;
   splitLayer: THREE.Group;
+  flexiLayer: THREE.Group;
   transformGuideLayer: THREE.Group;
   moveDimensionLayer: THREE.Group;
   originDimensionLayer: THREE.Group;
