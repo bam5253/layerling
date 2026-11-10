@@ -4,7 +4,7 @@ import { GuideHelpLink } from "@/components/GuideHelpLink";
 import { MovableToolPanel } from "@/components/workplane/MovableToolPanel";
 import { Check, LoaderCircle, Plus, Trash2, X } from "lucide-react";
 import { EdgeModifierSlider } from "@/components/workplane/EdgeModifierPanel";
-import { flexiMaxSwing, flexiNeeds, flexiSizeRange, MAX_FLEXI_CLEARANCE, MAX_FLEXI_JOINTS, MIN_FLEXI_CLEARANCE, MIN_FLEXI_SWING, type FlexiBend, type FlexiCut, type FlexiRingShape } from "@/lib/flexiJoints";
+import { flexiMaxSwing, flexiNeeds, flexiSizeRange, MAX_FLEXI_CLEARANCE, MAX_FLEXI_BARRELS, MAX_FLEXI_JOINTS, MIN_FLEXI_CLEARANCE, MIN_FLEXI_SWING, type FlexiBend, type FlexiCut, type FlexiRingShape } from "@/lib/flexiJoints";
 import { t } from "@/lib/i18n";
 import { useLanguage } from "@/lib/useLanguage";
 import { useState } from "react";
@@ -39,6 +39,8 @@ export type FlexiToolSettings = {
   foldStyle: "knuckle" | "living";
   /** Knuckles, pins and balls: the cut round the joint a circle about the pivot, so the seam stays a thin line as the links turn. */
   roundSeam: boolean;
+  /** Hidden barrels: how many side by side across the body at every cut, as on a tank's track. */
+  barrelCount: number;
 };
 
 /** What the preview found for each joint, in the order of the joints along the body. */
@@ -311,6 +313,19 @@ export function FlexiPanel({
           <span>{t("flexi.roundSeam")}</span>
         </label>
       ) : null}
+      {barrel ? (
+        <EdgeModifierSlider
+          label={t("flexi.barrelCount")}
+          value={settings.barrelCount}
+          min={1}
+          max={MAX_FLEXI_BARRELS}
+          step={1}
+          workspace={workspace}
+          disabled={busy}
+          onChange={(value) => onChange({ barrelCount: Math.round(value) })}
+        />
+      ) : null}
+      {barrel && settings.barrelCount > 1 ? <span className="shell-openings-summary">{t("flexi.barrelCountHint")}</span> : null}
       {fold && !living ? (
         <label className="edge-modifier-field offset-copy">
           <input type="checkbox" checked={settings.foldFlat} disabled={busy} onChange={(event) => onChange({ foldFlat: event.target.checked })} />
@@ -407,8 +422,8 @@ export function FlexiPanel({
           {t("flexi.measured", {
             width: preview.smallest.width.toFixed(1),
             height: preview.smallest.height.toFixed(1),
-            needWidth: flexiNeeds(settings.bend, settings.foldStyle).width,
-            needHeight: flexiNeeds(settings.bend, settings.foldStyle).height,
+            needWidth: flexiNeeds(settings.bend, settings.foldStyle, settings.barrelCount).width,
+            needHeight: flexiNeeds(settings.bend, settings.foldStyle, settings.barrelCount).height,
           })}
         </span>
       ) : null}
