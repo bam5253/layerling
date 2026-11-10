@@ -3505,6 +3505,7 @@ function flexiToolOptions(tool: FlexiToolSettings): Partial<Record<keyof FlexiOp
     foldFlat: tool.bend === "fold" && tool.foldStyle !== "living" && tool.foldFlat,
     holdPose: (tool.bend === "side" || tool.bend === "pin") && tool.holdPose,
     roundSeam: (tool.bend === "side" || tool.bend === "pin" || tool.bend === "ball") && tool.roundSeam,
+    ...(tool.bend === "barrel" && tool.barrelCount > 1 ? { barrelCount: tool.barrelCount } : {}),
     foldStyle: tool.bend === "fold" ? tool.foldStyle : undefined,
     ...(tool.byHand
       ? { cuts: tool.cuts }
@@ -3540,6 +3541,7 @@ function flexiToolFromOptions(recipe: Record<string, unknown>, extent: { x: numb
     foldFlat: Boolean(options.foldFlat),
     holdPose: Boolean(options.holdPose),
     roundSeam: Boolean(options.roundSeam),
+    barrelCount: options.barrelCount ?? 1,
     foldStyle: options.foldStyle ?? "knuckle",
   };
 }
@@ -10530,6 +10532,7 @@ export function LayerlingEditor({
       foldFlat: false,
       holdPose: false,
       roundSeam: false,
+      barrelCount: 1,
       foldStyle: "knuckle",
       busy: false,
       error: null,
@@ -20811,7 +20814,7 @@ export function LayerlingEditor({
         const ids = new Set(mcpObjectIds(params.ids));
         const targets = currentShapes().filter((shape) => ids.has(shape.id));
         if (!targets.length) throw new Error("Pass the ids of the objects to make flexi links from");
-        const result = await makeFlexi({ axis: params.axis, bend: params.bend, joints: params.joints, clearance: params.clearance ?? getPrinterPlay() ?? undefined, swing: params.swing, size: params.size, start: params.start, end: params.end, cuts: params.cuts, follow: params.follow, ringShape: params.ringShape, swingOther: params.swingOther, foldFlat: params.foldFlat, holdPose: params.holdPose, roundSeam: params.roundSeam, foldStyle: params.foldStyle }, targets);
+        const result = await makeFlexi({ axis: params.axis, bend: params.bend, joints: params.joints, clearance: params.clearance ?? getPrinterPlay() ?? undefined, swing: params.swing, size: params.size, start: params.start, end: params.end, cuts: params.cuts, follow: params.follow, ringShape: params.ringShape, swingOther: params.swingOther, foldFlat: params.foldFlat, holdPose: params.holdPose, roundSeam: params.roundSeam, barrelCount: params.barrelCount, foldStyle: params.foldStyle }, targets);
         if (!result.ok) throw new Error(result.message);
         const made = currentShapes().find((shape) => shape.id === result.id);
         return { object: made ? mcpShapeSummary(made) : { id: result.id }, joints: result.joints, links: result.links, swing: result.swing, axis: result.axis === "x" ? "X" : "Y", bend: result.bend };

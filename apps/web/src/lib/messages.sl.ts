@@ -690,6 +690,8 @@ export const MESSAGES_SL: Partial<Record<MessageKey, string>> = {
   "flexi.holdPose": "Drži pozo (bolj togo)",
   "flexi.roundSeam": "Okrogel šiv",
   "flexi.roundSeamHint": "Rez ob zgibu je krog okoli vrtišča, širok kot telo: reža ostane tanka črta, ko se členi vrtijo, in obris ostane cel. Zgibi so bolj narazen.",
+  "flexi.barrelCount": "Valji drug ob drugem",
+  "flexi.barrelCountHint": "Več valjev počez v telesu pri vsakem rezu, vsak na svoji plavuti v svojem žepu, kot pri gosenici tanka ali buldožerja: širok člen drži bolj ravno in trdneje. Širina telesa se razdeli mednje.",
   "flexi.measured": "Kjer so zgibi, je telo vsaj {width} mm široko in {height} mm visoko; potrebuje okoli {needWidth} × {needHeight} mm.",
   "flexi.fold": "Upogib gor in dol do",
   "flexi.helpFold": "Telo se prečno na dolžino razreže na trakove, pri vsakem rezu pa nastane tečaj, natisnjen kar na mestu, tako da se trakovi po tisku upogibajo gor in dol kot flexi obesek za ključe. Telo najprej položi ravno na ploščo; kjer bodo tečaji, naj bo vsaj približno 5 mm visoko in 12 mm široko.",

@@ -98,6 +98,11 @@ export type FlexiOptions = {
    * runs halfway up inside the round end, under and over a skin, so the top and the sides stay closed.
    */
   roundSeam?: boolean;
+  /**
+   * Hidden barrels: how many barrels side by side across the body at every cut (1 to 8, default 1), each on its own fin
+   * in its own pocket, the body's width shared out between them, as the hinges of a tank's or a bulldozer's track.
+   */
+  barrelCount?: number;
   clearance: number;
   swing: number;
   size?: number;
@@ -220,6 +225,8 @@ export function normalizeFlexiOptions(value?: Partial<Record<keyof FlexiOptions,
   if (value?.holdPose === true || value?.holdPose === "true") result.holdPose = true;
   if (value?.foldStyle === "living") result.foldStyle = "living";
   if (value?.roundSeam === true || value?.roundSeam === "true") result.roundSeam = true;
+  const barrelCount = finiteNumber(value?.barrelCount);
+  if (barrelCount !== null && Math.round(barrelCount) > 1) result.barrelCount = clamp(Math.round(barrelCount), 1, MAX_FLEXI_BARRELS);
   const size = finiteNumber(value?.size);
   if (size !== null && size > 0) {
     const range = flexiSizeRange(result.bend);
@@ -1766,8 +1773,12 @@ export type FlexiBarrelPlan = {
   seam: number;
   /** How far the links fold up and down (radians). */
   swing: number;
+  /** Where each barrel's middle lies to the side (v), one for every barrel side by side; the measures above are each one's. */
+  lanes: number[];
 };
 
+/** How many barrels a cut may have side by side. */
+export const MAX_FLEXI_BARRELS = 8;
 /** How far barrel joints fold up and down at most, and by default, in degrees. */
 export const MAX_FLEXI_BARREL_SWING = 45;
 export const DEFAULT_FLEXI_BARREL_SWING = 30;
@@ -1843,8 +1854,12 @@ function planBarrels(runtime: ManifoldToplevel, body: ManifoldSolid, positions: 
     const height = site.top - site.bottom;
     const barrel = Math.min(options.size !== undefined ? options.size / 2 : AUTO_BARREL, flexiBarrelRadius(height, options.clearance));
     if (barrel < MIN_BARREL - 1e-9) return { code: "tooFlat", joint: index + 1, value: height };
-    const across = flexiBarrelAcross(site.halfWidth, barrel, options.clearance);
+    // Side by side, each barrel has an equal share of the width, a wall beside its ends either side.
+    const count = options.barrelCount ?? 1;
+    const share = site.halfWidth / count;
+    const across = flexiBarrelAcross(share, barrel, options.clearance);
     if (!across) return { code: "tooThin", joint: index + 1, value: 2 * site.halfWidth };
+    const lanes = Array.from({ length: count }, (_, lane) => site.v - site.halfWidth + (2 * lane + 1) * share);
     const pocket = barrel + gap;
     const w = site.bottom + BARREL_FLOOR + pocket;
     const finTop = w - BARREL_FIN_DROP * barrel;
@@ -1859,7 +1874,7 @@ function planBarrels(runtime: ManifoldToplevel, body: ManifoldSolid, positions: 
     while (degrees > MIN_FLEXI_SWING && rises(degrees).top > site.top - 0.8 * BARREL_SKIN) degrees -= 1;
     if (rises(degrees).top > site.top - 0.8 * BARREL_SKIN) return { code: "tooFlat", joint: index + 1, value: height };
     const swing = (degrees * Math.PI) / 180;
-    const plan: FlexiBarrelPlan = { u, v: site.v, bottom: site.bottom, top: site.top, w, barrel, ...across, finTop, seam: rises(degrees).seam, swing };
+    const plan: FlexiBarrelPlan = { u, v: site.v, bottom: site.bottom, top: site.top, w, barrel, ...across, finTop, seam: rises(degrees).seam, swing, lanes };
     const previous = plans[plans.length - 1];
     if (previous && plan.u - previous.u < flexiBarrelSpacing(previous, plan, options.clearance)) return { code: "tooClose", joint: index + 1, value: flexiBarrelSpacing(previous, plan, options.clearance) };
     plans.push(plan);
@@ -1883,12 +1898,12 @@ function barrelSides(runtime: ManifoldToplevel, plan: FlexiBarrelPlan, clearance
     return value;
   };
   /** A solid of revolution about the axis across the body, from its outline (radius, offset across). */
-  const aboutAxis = (outline: [number, number][]) => {
+  const aboutAxis = (outline: [number, number][], lane: number) => {
     const section = track(runtime.CrossSection.ofPolygons([outline]));
     const segments = clamp(Math.ceil((2 * Math.PI * plan.seam) / 0.4), 48, 160);
     // Revolved about the section's y, which becomes z; SIDE_VIEW then turns z into -v.
     const revolved = track(section.revolve(segments));
-    return track(revolved.transform(SIDE_VIEW).translate([plan.u, plan.v, plan.w]));
+    return track(revolved.transform(SIDE_VIEW).translate([plan.u, lane, plan.w]));
   };
   /** A round rod about the axis, `radius` wide, across the whole body. */
   const rod = (radius: number) => {
@@ -1904,54 +1919,60 @@ function barrelSides(runtime: ManifoldToplevel, plan: FlexiBarrelPlan, clearance
   const sideA = across(sectorOutline([plan.u - shift, plan.w], -1, plan.swing / 2, plan.swing / 2, far));
   const sideB = across(sectorOutline([plan.u + shift, plan.w], 1, plan.swing / 2, plan.swing / 2, far));
 
-  // The barrel's outline from one end to the other (radius against the offset across), mirrored for the pocket's offset.
-  const cone = plan.flat + (plan.barrel - plan.end);
-  const outline = (radius: number, end: number, length: number, flat: number, coneTo: number): [number, number][] => {
-    const half: [number, number][] = coneTo < length ? [[end, -length], [end, -coneTo], [radius, -flat], [radius, flat], [end, coneTo], [end, length]] : [[end, -length], [radius, -flat], [radius, flat], [end, length]];
-    return [[0, -length], ...half, [0, length]];
-  };
-  const barrel = aboutAxis(outline(plan.barrel, plan.end, plan.length, plan.flat, cone));
-  // The pocket: the barrel's outline, whole across its axis, grown by the clearance with round corners, its half beside the axis turned.
-  const whole = outline(plan.barrel, plan.end, plan.length, plan.flat, cone);
-  const mirrored: [number, number][] = [...whole.slice(1, -1), ...whole.slice(1, -1).reverse().map(([r, t]) => [-r, t] as [number, number])];
-  const grown = track(track(runtime.CrossSection.ofPolygons([mirrored])).offset(clearance, "Round", 2, 32));
-  const halfPlane = track(runtime.CrossSection.ofPolygons([[[0, -plan.length - 5], [plan.barrel + 5, -plan.length - 5], [plan.barrel + 5, plan.length + 5], [0, plan.length + 5]]]));
-  const pocketOutline = track(grown.intersect(halfPlane));
-  const pocketSegments = clamp(Math.ceil((2 * Math.PI * plan.seam) / 0.4), 48, 160);
-  const pocketBody = track(track(pocketOutline.revolve(pocketSegments)).transform(SIDE_VIEW).translate([plan.u, plan.v, plan.w]));
-  // Its 45 degree pointed roof, a tent over it whose ridge follows the pocket's radius along the axis.
-  const gap = coneGap(clearance);
-  const stations: [number, number][] = (cone < plan.length
-    ? [[-(plan.length + clearance), plan.end], [-cone, plan.end], [-plan.flat, plan.barrel], [plan.flat, plan.barrel], [cone, plan.end], [plan.length + clearance, plan.end]]
-    : [[-(plan.length + clearance), plan.end], [-plan.flat, plan.barrel], [plan.flat, plan.barrel], [plan.length + clearance, plan.end]]).map(([t, r]) => [t, r + gap]);
-  const tent = (t: number, radius: number): [number, number, number][] => [
-    [plan.u - radius * Math.SQRT1_2, plan.v - t, plan.w + radius * Math.SQRT1_2 - 0.01],
-    [plan.u + radius * Math.SQRT1_2, plan.v - t, plan.w + radius * Math.SQRT1_2 - 0.01],
-    [plan.u, plan.v - t, plan.w + radius * Math.SQRT2],
-  ];
-  const roofs = stations.slice(1).map(([t, r], index) => track(runtime.Manifold.hull([...tent(stations[index][0], stations[index][1]), ...tent(t, r)])));
-  const pocket = track(runtime.Manifold.union([pocketBody, ...roofs]));
+  // Every barrel side by side, each on its own fin in its own pocket and slot.
+  const laneParts = (lane: number) => {
+    // The barrel's outline from one end to the other (radius against the offset across), mirrored for the pocket's offset.
+    const cone = plan.flat + (plan.barrel - plan.end);
+    const outline = (radius: number, end: number, length: number, flat: number, coneTo: number): [number, number][] => {
+      const half: [number, number][] = coneTo < length ? [[end, -length], [end, -coneTo], [radius, -flat], [radius, flat], [end, coneTo], [end, length]] : [[end, -length], [radius, -flat], [radius, flat], [end, length]];
+      return [[0, -length], ...half, [0, length]];
+    };
+    const barrel = aboutAxis(outline(plan.barrel, plan.end, plan.length, plan.flat, cone), lane);
+    // The pocket: the barrel's outline, whole across its axis, grown by the clearance with round corners, its half beside the axis turned.
+    const whole = outline(plan.barrel, plan.end, plan.length, plan.flat, cone);
+    const mirrored: [number, number][] = [...whole.slice(1, -1), ...whole.slice(1, -1).reverse().map(([r, t]) => [-r, t] as [number, number])];
+    const grown = track(track(runtime.CrossSection.ofPolygons([mirrored])).offset(clearance, "Round", 2, 32));
+    const halfPlane = track(runtime.CrossSection.ofPolygons([[[0, -plan.length - 5], [plan.barrel + 5, -plan.length - 5], [plan.barrel + 5, plan.length + 5], [0, plan.length + 5]]]));
+    const pocketOutline = track(grown.intersect(halfPlane));
+    const pocketSegments = clamp(Math.ceil((2 * Math.PI * plan.seam) / 0.4), 48, 160);
+    const pocketBody = track(track(pocketOutline.revolve(pocketSegments)).transform(SIDE_VIEW).translate([plan.u, lane, plan.w]));
+    // Its 45 degree pointed roof, a tent over it whose ridge follows the pocket's radius along the axis.
+    const gap = coneGap(clearance);
+    const stations: [number, number][] = (cone < plan.length
+      ? [[-(plan.length + clearance), plan.end], [-cone, plan.end], [-plan.flat, plan.barrel], [plan.flat, plan.barrel], [cone, plan.end], [plan.length + clearance, plan.end]]
+      : [[-(plan.length + clearance), plan.end], [-plan.flat, plan.barrel], [plan.flat, plan.barrel], [plan.length + clearance, plan.end]]).map(([t, r]) => [t, r + gap]);
+    const tent = (t: number, radius: number): [number, number, number][] => [
+      [plan.u - radius * Math.SQRT1_2, lane - t, plan.w + radius * Math.SQRT1_2 - 0.01],
+      [plan.u + radius * Math.SQRT1_2, lane - t, plan.w + radius * Math.SQRT1_2 - 0.01],
+      [plan.u, lane - t, plan.w + radius * Math.SQRT2],
+    ];
+    const roofs = stations.slice(1).map(([t, r], index) => track(runtime.Manifold.hull([...tent(stations[index][0], stations[index][1]), ...tent(t, r)])));
+    const pocket = track(runtime.Manifold.union([pocketBody, ...roofs]));
 
-  // The fin: from beyond the seam to the axis, from below the plate up into the barrel.
-  const reach = plan.seam + clearance + 0.5;
-  const fin = prism(runtime, [[plan.u - reach - 1, plan.v - plan.neck], [plan.u, plan.v - plan.neck], [plan.u, plan.v + plan.neck], [plan.u - reach - 1, plan.v + plan.neck]], low - 1, plan.finTop, created);
-  // The slot: the fin grown by the clearance (and a twentieth for the chords between turns), turned about the axis.
-  const grow = clearance + 0.05;
-  const corners: [number, number][] = [[-reach - 2, low - 6 - plan.w], [grow, low - 6 - plan.w], [grow, plan.finTop + grow - plan.w], [-reach - 2, plan.finTop + grow - plan.w]];
-  const degrees = (plan.swing * 180) / Math.PI;
-  const turns = Math.max(2, Math.ceil((2 * degrees) / 2.5));
-  const turned = Array.from({ length: turns + 1 }, (_, index) => {
-    const angle = ((-degrees + (2 * degrees * index) / turns) * Math.PI) / 180;
-    return corners.flatMap(([du, dw]) => {
-      const u = plan.u + du * Math.cos(angle) - dw * Math.sin(angle);
-      const w = plan.w + du * Math.sin(angle) + dw * Math.cos(angle);
-      return [[u, plan.v - plan.neck - grow, w], [u, plan.v + plan.neck + grow, w]] as [number, number, number][];
+    // The fin: from beyond the seam to the axis, from below the plate up into the barrel.
+    const reach = plan.seam + clearance + 0.5;
+    const fin = prism(runtime, [[plan.u - reach - 1, lane - plan.neck], [plan.u, lane - plan.neck], [plan.u, lane + plan.neck], [plan.u - reach - 1, lane + plan.neck]], low - 1, plan.finTop, created);
+    // The slot: the fin grown by the clearance (and a twentieth for the chords between turns), turned about the axis.
+    const grow = clearance + 0.05;
+    const corners: [number, number][] = [[-reach - 2, low - 6 - plan.w], [grow, low - 6 - plan.w], [grow, plan.finTop + grow - plan.w], [-reach - 2, plan.finTop + grow - plan.w]];
+    const degrees = (plan.swing * 180) / Math.PI;
+    const turns = Math.max(2, Math.ceil((2 * degrees) / 2.5));
+    const turned = Array.from({ length: turns + 1 }, (_, index) => {
+      const angle = ((-degrees + (2 * degrees * index) / turns) * Math.PI) / 180;
+      return corners.flatMap(([du, dw]) => {
+        const u = plan.u + du * Math.cos(angle) - dw * Math.sin(angle);
+        const w = plan.w + du * Math.sin(angle) + dw * Math.cos(angle);
+        return [[u, lane - plan.neck - grow, w], [u, lane + plan.neck + grow, w]] as [number, number, number][];
+      });
     });
-  });
-  const slot = track(runtime.Manifold.union(turned.slice(1).map((next, index) => track(runtime.Manifold.hull([...turned[index], ...next])))));
+    const slot = track(runtime.Manifold.union(turned.slice(1).map((next, index) => track(runtime.Manifold.hull([...turned[index], ...next])))));
+    return { barrel, pocket, fin, slot };
+  };
+  const parts = plan.lanes.map(laneParts);
 
-  const a = track(runtime.Manifold.union([track(sideA.subtract(rod(plan.seam + clearance))), barrel, fin]));
-  const b = track(track(track(runtime.Manifold.union([sideB, rod(plan.seam)])).subtract(pocket)).subtract(slot));
+  const a = track(runtime.Manifold.union([track(sideA.subtract(rod(plan.seam + clearance))), ...parts.flatMap((part) => [part.barrel, part.fin])]));
+  const hollows = track(runtime.Manifold.union(parts.flatMap((part) => [part.pocket, part.slot])));
+  const b = track(track(runtime.Manifold.union([sideB, rod(plan.seam)])).subtract(hollows));
   return { a, b };
 }
 
@@ -2807,7 +2828,7 @@ export function flexiSizeRange(bend?: FlexiBend) {
 }
 
 /** About how wide and high a body should be where the joints go, in mm, for each way of bending (as the help texts say). */
-export function flexiNeeds(bend?: FlexiBend, foldStyle?: FlexiOptions["foldStyle"]) {
+export function flexiNeeds(bend?: FlexiBend, foldStyle?: FlexiOptions["foldStyle"], barrelCount = 1) {
   switch (bend) {
     case "fold":
       return foldStyle === "living" ? { width: 2, height: LIVING_WEB + 1 } : { width: 15, height: 5 };
@@ -2818,7 +2839,7 @@ export function flexiNeeds(bend?: FlexiBend, foldStyle?: FlexiOptions["foldStyle
     case "ball":
       return { width: 11, height: 9 };
     case "barrel":
-      return { width: 10, height: 7 };
+      return { width: 10 * Math.max(1, barrelCount), height: 7 };
     default:
       return { width: 12, height: 6 };
   }

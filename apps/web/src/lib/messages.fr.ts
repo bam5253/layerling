@@ -843,6 +843,8 @@ export const MESSAGES_FR: Partial<Record<MessageKey, string>> = {
   "flexi.holdPose": "Garder la pose (plus ferme)",
   "flexi.roundSeam": "Joint arrondi",
   "flexi.roundSeamHint": "La coupe autour de l’articulation est un cercle autour du pivot, aussi large que le corps : l’écart reste un trait fin quand les maillons tournent, et le contour reste entier. Les articulations sont plus espacées.",
+  "flexi.barrelCount": "Barillets côte à côte",
+  "flexi.barrelCountHint": "Plusieurs barillets en travers du corps à chaque coupe, chacun sur sa propre ailette dans sa propre poche, comme sur une chenille de char ou de bulldozer : un maillon large tient plus droit et plus solide. La largeur du corps est partagée entre eux.",
   "flexi.measured": "Là où vont les articulations, le corps fait au moins {width} mm de large et {height} mm de haut ; il faut environ {needWidth} × {needHeight} mm.",
   "flexi.fold": "Plier vers le haut et le bas jusqu’à",
   "flexi.helpFold": "Le corps est coupé en travers de sa longueur en bandes, avec à chaque coupe une charnière imprimée en place, si bien qu’une fois imprimées les bandes se plient vers le haut et vers le bas, comme un porte-clés flexi. Pose d’abord le corps à plat sur le plateau ; là où vont les charnières, il doit faire au moins environ 5 mm de haut et 12 mm de large.",

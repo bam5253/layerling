@@ -853,6 +853,8 @@ export const MESSAGES_EN = {
   "flexi.holdPose": "Hold their pose (stiffer)",
   "flexi.roundSeam": "Round seam",
   "flexi.roundSeamHint": "The cut round the joint is a circle about the pivot, as wide as the body: the gap stays a thin line as the links turn, and the outline stays whole. Joints lie further apart.",
+  "flexi.barrelCount": "Barrels side by side",
+  "flexi.barrelCountHint": "Several barrels across the body at every cut, each on its own fin in its own pocket, as on a tank's or a bulldozer's track: a wide link holds straighter and stronger. The body's width is shared out between them.",
   "flexi.measured": "Where the joints go the body is at least {width} mm wide and {height} mm high; this needs about {needWidth} × {needHeight} mm.",
   "flexi.fold": "Fold up and down by",
   "flexi.helpFold": "The body is cut across its length into bands, with a hinge printed in place at every cut, so the bands fold up and down once printed, like a flexi keychain. Lay the body flat on the plate first; where the hinges go it should be about 5 mm high and 12 mm wide at least.",

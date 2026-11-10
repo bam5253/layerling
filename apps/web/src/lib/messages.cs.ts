@@ -1054,6 +1054,8 @@ export const MESSAGES_CS: Record<MessageKey, string> = {
   "flexi.holdPose": "Držet pózu (tužší)",
   "flexi.roundSeam": "Kulatý spoj",
   "flexi.roundSeamHint": "Řez u kloubu je kruh kolem čepu, široký jako tělo: mezera zůstává tenkou čarou, když se články otáčejí, a obrys zůstává celý. Klouby leží dál od sebe.",
+  "flexi.barrelCount": "Válečky vedle sebe",
+  "flexi.barrelCountHint": "Několik válečků napříč tělem u každého řezu, každý na vlastní ploutvi ve vlastní kapse, jako u pásu tanku nebo buldozeru: široký článek drží rovněji a pevněji. Šířka těla se mezi ně rozdělí.",
   "flexi.measured": "Kde jsou klouby, je těleso aspoň {width} mm široké a {height} mm vysoké; potřeba je asi {needWidth} × {needHeight} mm.",
   "flexi.fold": "Ohyb nahoru a dolů až o",
   "flexi.helpFold": "Těleso se napříč své délky rozřeže na pásy a u každého řezu vznikne kloub tištěný rovnou na místě, takže se pásy po tisku ohýbají nahoru a dolů jako flexi přívěsek na klíče. Nejdřív polož těleso naplocho na podložku; tam, kde budou klouby, by mělo být aspoň asi 5 mm vysoké a 12 mm široké.",

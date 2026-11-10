@@ -80,6 +80,52 @@ describe("flexi hidden barrel joints (a barrel in a closed pocket, real Manifold
     }
   });
 
+  it("puts barrels side by side across a wide body, as on a track: each in its own pocket, folding and caught", async () => {
+    const kernel = await runtime();
+    // 90 long along x, 8 high, 40 deep (v): a track's wide link.
+    const bar = kernel.Manifold.cube([90, 8, 40], true).translate([0, 4, 0]);
+    const result = articulateSolid(kernel, bar, normalizeFlexiOptions({ bend: "barrel", joints: 1, clearance: 0.4, barrelCount: 3 }));
+    if ("error" in result) throw new Error(JSON.stringify(result.error));
+    const { links, barrels } = result;
+    const created: Solid[] = [bar, ...links];
+    try {
+      expect(links).toHaveLength(2);
+      links.forEach((link) => {
+        expect(link.status()).toBe("NoError");
+        const pieces = link.decompose();
+        created.push(...pieces);
+        expect(pieces).toHaveLength(1);
+      });
+      expect(links[0].minGap(links[1], 2)).toBeGreaterThan(0.35);
+      const [plan] = barrels;
+      expect(plan.lanes).toHaveLength(3);
+      // Evenly across the body, each barrel and its pocket within its own share of the width, walls between them.
+      const share = 40 / 3;
+      plan.lanes.forEach((lane, index) => expect(lane).toBeCloseTo(-20 + (index + 0.5) * share, 6));
+      expect(2 * (plan.length + 0.4 * Math.SQRT2) + 2 * 1.2).toBeLessThanOrEqual(share + 1e-6);
+      // Three fins, each a pocket: a slab across the fins' height cuts the link before the cut into three pieces under the barrels.
+      const finSlab = kernel.Manifold.cube([0.6, 0.6, 40]).translate([plan.u - 0.8, 0.2, -20]);
+      const fins = links[0].intersect(finSlab);
+      created.push(finSlab, fins);
+      const finPieces = fins.decompose();
+      created.push(...finPieces);
+      expect(finPieces).toHaveLength(3);
+      const degrees = (plan.swing * 180) / Math.PI;
+      for (const angle of [degrees - 3, -(degrees - 3)]) {
+        const turned = links[1].translate([-plan.u, -plan.w, 0]).rotate([0, 0, angle]).translate([plan.u, plan.w, 0]);
+        created.push(turned);
+        expect(turned.minGap(links[0], 1)).toBeGreaterThan(0.02);
+      }
+      for (const offset of [[2, 0, 0], [-2, 0, 0], [0, 2, 0], [0, -2, 0], [0, 0, 2], [0, 0, -2]] as const) {
+        const moved = links[1].translate([...offset]);
+        created.push(moved);
+        expect(moved.minGap(links[0], 1)).toBe(0);
+      }
+    } finally {
+      dispose(created);
+    }
+  });
+
   it("refuses a body too low for the barrel's pocket, its roof and a skin", async () => {
     const kernel = await runtime();
     const bar = kernel.Manifold.cube([60, 4.5, 16], true).translate([0, 2.25, 0]);
@@ -95,5 +141,8 @@ describe("flexi hidden barrel joints (a barrel in a closed pocket, real Manifold
     expect(options.bend).toBe("barrel");
     expect(options.swing).toBe(45);
     expect(normalizeFlexiOptions({ bend: "barrel" }).swing).toBe(30);
+    expect(normalizeFlexiOptions({ bend: "barrel", barrelCount: 3.4 }).barrelCount).toBe(3);
+    expect(normalizeFlexiOptions({ bend: "barrel", barrelCount: 20 }).barrelCount).toBe(8);
+    expect(normalizeFlexiOptions({ bend: "barrel", barrelCount: 1 }).barrelCount).toBeUndefined();
   });
 });

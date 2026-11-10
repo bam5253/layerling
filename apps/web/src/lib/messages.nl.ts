@@ -852,6 +852,8 @@ export const MESSAGES_NL: Record<MessageKey, string> = {
   "flexi.holdPose": "Houding vasthouden (stijver)",
   "flexi.roundSeam": "Ronde naad",
   "flexi.roundSeamHint": "De snede bij het scharnier is een cirkel om het draaipunt, zo breed als het lichaam: de spleet blijft een dunne lijn als de schakels draaien, en de omtrek blijft heel. De scharnieren liggen verder uit elkaar.",
+  "flexi.barrelCount": "Rollen naast elkaar",
+  "flexi.barrelCountHint": "Meerdere rollen dwars door het lichaam bij elke snede, elk op een eigen vin in een eigen holte, zoals bij een rupsband van een tank of bulldozer: een brede schakel blijft rechter en sterker. De breedte van het lichaam wordt over hen verdeeld.",
   "flexi.measured": "Waar de scharnieren komen is het lichaam minstens {width} mm breed en {height} mm hoog; dit vraagt ongeveer {needWidth} × {needHeight} mm.",
   "flexi.fold": "Op en neer klappen tot",
   "flexi.helpFold": "Het lichaam wordt dwars op zijn lengte in stroken gesneden, met bij elke snede een scharnier dat meteen mee wordt geprint. Na het printen klappen de stroken op en neer, zoals bij een flexi-sleutelhanger. Leg het lichaam eerst plat op de plaat; waar de scharnieren komen, moet het minstens ongeveer 5 mm hoog en 12 mm breed zijn.",
