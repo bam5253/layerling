@@ -2128,7 +2128,9 @@ type Piece = { from: number; to: number; low: number; high: number; area: number
 
 /** The pieces of the body's cross-section at `u` (in the frame `solid` is in): each one's extent across (v) and up (w). */
 function sectionPieces(solid: ManifoldSolid, u: number, created: { delete?: () => void }[]): Piece[] {
-  const section = solid.transform(ALONG_UP).slice(u);
+  const upright = solid.transform(ALONG_UP);
+  created.push(upright);
+  const section = upright.slice(u);
   created.push(section);
   const parts = section.decompose();
   created.push(...parts);
@@ -2239,9 +2241,12 @@ function sitesOfCut(local: ManifoldSolid, cut: number, u: number, bend: FlexiBen
 function planSite(runtime: ManifoldToplevel, local: ManifoldSolid, site: FlexiSite, options: FlexiOptions, low: number, high: number, far: number, created: { delete?: () => void }[]) {
   const turned = intoCut(local, site);
   if (turned !== local) created.push(turned);
-  const strip = runtime.Manifold.cube([2 * far, site.slab[1] - site.slab[0], high - low + 2]).translate([-far, site.slab[0], low - 1]);
+  const block = runtime.Manifold.cube([2 * far, site.slab[1] - site.slab[0], high - low + 2]);
+  created.push(block);
+  const strip = block.translate([-far, site.slab[0], low - 1]);
+  created.push(strip);
   const part = turned.intersect(strip);
-  created.push(strip, part);
+  created.push(part);
   return planOne(runtime, part, site.pivot[0], site.bend, options, created, site.cut + 1);
 }
 
@@ -2439,10 +2444,14 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
       const site = sites[index];
       const sides = sidesOf(runtime, joint, options.clearance, low, high, far, created);
       // Along the cut only as far as both sides certainly reach (their sectors run `far` from the joint).
-      const strip = runtime.Manifold.cube([far, site.slab[1] - site.slab[0], high - low]).translate([site.pivot[0] - far / 2, site.slab[0], low]);
+      const block = runtime.Manifold.cube([far, site.slab[1] - site.slab[0], high - low]);
+      created.push(block);
+      const strip = block.translate([site.pivot[0] - far / 2, site.slab[0], low]);
+      created.push(strip);
       const either = runtime.Manifold.union([sides.a, sides.b]);
+      created.push(either);
       const gap = strip.subtract(either);
-      created.push(strip, either, gap);
+      created.push(gap);
       const back = outOfCut(gap, site);
       if (back !== gap) created.push(back);
       gaps.push(back);
@@ -2457,7 +2466,9 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
       const u = site.pivot[0];
       const reach = Math.max(u - box.min[0], box.max[0] - u, 0.5);
       const slice = (from: number) => {
-        const piece = runtime.Manifold.cube([1, site.slab[1] - site.slab[0], high - low]).translate([from, site.slab[0], low]);
+        const block = runtime.Manifold.cube([1, site.slab[1] - site.slab[0], high - low]);
+        created.push(block);
+        const piece = block.translate([from, site.slab[0], low]);
         const moved = outOfCut(piece, site);
         created.push(piece);
         if (moved !== piece) created.push(moved);
@@ -2466,10 +2477,13 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
       probes.push({ a: slice(u - reach - 1.5), b: slice(u + reach + 0.5) });
     });
     const allGaps = runtime.Manifold.union(gaps);
+    created.push(allGaps);
     const cut = local.subtract(allGaps);
+    created.push(cut);
     const whole = added.length ? runtime.Manifold.union([cut, ...added]) : cut;
-    created.push(allGaps, cut, whole);
-    if (whole.status() !== "NoError") return { error: { code: "kernel", message: whole.status() } };
+    created.push(whole);
+    // A failed boolean comes back empty; its status says why.
+    if (whole.isEmpty()) return { error: { code: "kernel", message: whole.status() } };
     const pieces = whole.decompose();
     created.push(...pieces);
     const touches = (piece: ManifoldSolid, probe: ManifoldSolid) => {
@@ -2496,7 +2510,11 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
       const box = order[loose].piece.boundingBox();
       return { error: { code: "loose", joint: loose + 1, value: kept.length, from: box.min[0] - bounds.min[0], to: box.max[0] - bounds.min[0] } };
     }
-    links.push(...order.map((entry) => entry.piece.transform(toWorld(frame))));
+    for (const [index, entry] of order.entries()) {
+      const link = entry.piece.transform(toWorld(frame));
+      links.push(link);
+      if (link.status() !== "NoError" || link.volume() <= 1e-3) return { error: { code: "empty", joint: index + 1 } };
+    }
     handedOver = true;
     const of = <B extends FlexiBend>(bend: B) => joints.filter((joint) => joint.bend === bend).map((joint) => joint.plan) as Extract<FlexiAnyPlan, { bend: B }>["plan"][];
     return { links, joints, plans: of("side"), folds: of("fold"), pins: of("pin"), chains: of("chain"), rings: of("rings"), balls: of("ball"), barrels: of("barrel") };
