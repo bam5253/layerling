@@ -943,6 +943,8 @@ export type FlexiPinPlan = {
   ring: number;
   /** The swing to either side (radians). */
   swing: number;
+  /** Half the body's width across the cut, from v (the V opens over all of it). */
+  halfWidth: number;
   /** The swing to the left and to the right (radians), when they differ; otherwise `swing` both ways. */
   spread?: [number, number];
   /** The clearance at the pivot, when it is narrower than elsewhere to hold a pose (holdPose). */
@@ -1016,7 +1018,7 @@ function planPins(runtime: ManifoldToplevel, body: ManifoldSolid, positions: rea
       const inside = body.intersect(probe);
       created.push(disc, probe, inside);
       if (post !== null && inside.volume() >= 0.97 * probe.volume()) {
-        plan = { u, v: site.v, bottom: site.bottom, top: site.top, eye, post, tongue: profile.tongue, ring, swing };
+        plan = { u, v: site.v, bottom: site.bottom, top: site.top, eye, post, tongue: profile.tongue, ring, swing, halfWidth: site.halfWidth };
         break;
       }
       eye *= 0.85;
@@ -1107,6 +1109,8 @@ export type FlexiChainPlan = {
   /** The ball round the joint that holds what of the arms and the crossbar lies outside the V of the cut; and how far the link before the cut keeps away. */
   reach: number;
   ring: number;
+  /** Half the body's width across the cut, from v (the V opens over all of it). */
+  halfWidth: number;
   /** How far the links turn to the sides and up and down (radians). */
   swing: number;
 };
@@ -1223,7 +1227,7 @@ function planChains(runtime: ManifoldToplevel, body: ManifoldSolid, positions: r
       const inside = body.intersect(probe);
       created.push(disc, probe, inside);
       if (bar !== null && measures && inside.volume() >= 0.97 * probe.volume()) {
-        plan = { u, v: site.v, bottom: site.bottom, top: site.top, w: site.bottom + flexiChainAxisHeight(tongue, height), tongue, bar, ...measures };
+        plan = { u, v: site.v, bottom: site.bottom, top: site.top, w: site.bottom + flexiChainAxisHeight(tongue, height), tongue, bar, ...measures, halfWidth: site.halfWidth };
         break;
       }
       tongue *= 0.85;
