@@ -11985,7 +11985,9 @@ export function LayerlingEditor({
     setFlexiTool((current) => current ? { ...current, busy: true, error: null } : current);
     const run = flexiApplyRunRef.current;
     const stillWanted = () => flexiApplyRunRef.current === run;
-    void makeFlexi(flexiToolOptions(flexiTool, endMax), targets, flexiTool.sourceShapes ? flexiTool.targetIds[0] : undefined, stillWanted).then((result) => {
+    // Made again from a flexi bundle's recipe: the bundle it replaces.
+    const replace = flexiTool.sourceShapes ? flexiTool.targetIds[0] : undefined;
+    void makeFlexi(flexiToolOptions(flexiTool, endMax), targets, replace, stillWanted).then((result) => {
       if (!stillWanted()) return;
       if (result.ok) setFlexiTool(null);
       else setFlexiTool((current) => current ? { ...current, busy: false, error: result.message } : current);

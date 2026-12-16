@@ -107,12 +107,26 @@ describe("side flexi joints on a wide body (round 30, 7)", () => {
     }
   });
 
-  it("refuses a joint where the cut runs through two arms side by side", () => {
+  // flexi-pin-joint: a cut through two arms side by side is cut part by part (per-part cuts), so each arm gets its own
+  // joint instead of the joint being refused.
+  it("gives each of two arms side by side its own joint where the cut runs through both", () => {
     const parts = [kernel.Manifold.cube([10, 8, 60]), kernel.Manifold.cube([100, 8, 20]), kernel.Manifold.cube([100, 8, 20]).translate([0, 0, 40])];
     const body = kernel.Manifold.union(parts);
     try {
       const result = articulateSolid(kernel, body, { clearance: 0.4, swing: 30, joints: 1, axis: "x" });
-      expect("error" in result && result.error).toEqual({ code: "foldTwoParts", joint: 1 });
+      if ("error" in result) throw new Error(JSON.stringify(result.error));
+      try {
+        expect(result.joints.map((joint) => joint.bend)).toEqual(["side", "side"]);
+        expect(result.links).toHaveLength(3);
+        const boxes = result.links.map((link) => link.boundingBox());
+        // The spine keeps both arms' roots; each arm's end is a link of its own, reaching the arm's tip.
+        expect(boxes.filter((box) => box.max[2] - box.min[2] > 59.9 && box.min[0] < 0.1 && box.max[0] < 90)).toHaveLength(1);
+        const ends = boxes.filter((box) => box.max[2] - box.min[2] < 20.1 && box.max[0] > 99.9 && box.min[0] > 10);
+        expect(ends.map((box) => Math.round(box.min[2])).sort((a, b) => a - b)).toEqual([0, 40]);
+        expect(result.links.reduce((sum, link) => sum + link.volume(), 0)).toBeGreaterThan(0.9 * body.volume());
+      } finally {
+        result.links.forEach((link) => link.delete());
+      }
     } finally {
       [...parts, body].forEach((each) => each.delete());
     }
