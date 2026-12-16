@@ -46,7 +46,9 @@ describe("Antigravity round 38, fork A: editor", () => {
 
   it("M13: the lid and flexi panels pass a run check that closing the panel ends", () => {
     expect(callback("applyLidTool")).toContain("changeLid(lidPanelAsk(options), targets, stillWanted)");
-    expect(callback("applyFlexiTool")).toContain("}, targets, stillWanted).then((result) => {\n      if (!stillWanted()) return;");
+    // flexi-pin-joint: the call also passes the bundle a re-edit replaces (`replace`) before the run check, and the
+    // options are built by flexiToolOptions with upstream's end limit (`endMax`).
+    expect(callback("applyFlexiTool")).toContain("(flexiTool, endMax), targets, replace, stillWanted).then((result) => {\n      if (!stillWanted()) return;");
     expect(editor).toContain("if (!lidToolOpen) lidApplyRunRef.current += 1;");
     expect(editor).toContain("if (!flexiToolOpen) flexiApplyRunRef.current += 1;");
     expect(callback("makeLid")).toContain("const changed = () => !stillWanted() ||");

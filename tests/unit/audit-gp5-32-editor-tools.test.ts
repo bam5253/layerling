@@ -45,7 +45,8 @@ describe("Audit gp5-32: LayerlingEditor tool lifecycle & settings guards", () =>
 
     const panelIdx = src.indexOf("const turned = patch.bend && patch.bend !== current.bend");
     expect(panelIdx).toBeGreaterThan(-1);
-    const panelBlock = src.slice(panelIdx, panelIdx + 550);
+    // flexi-pin-joint: the bend switch suggests joints for seven ways of bending, so the clamp after it lies further on.
+    const panelBlock = src.slice(panelIdx, panelIdx + 1300);
     expect(panelBlock).toContain("endMax");
   });
 
