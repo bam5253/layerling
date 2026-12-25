@@ -810,7 +810,7 @@ export const MESSAGES_SL: Partial<Record<MessageKey | PluralMessageKey, string>>
   "flexi.error.reeditChanged": "Ta flexi sveženj je bil od nastanka zasukan, zrcaljen ali spremenjen v velikosti, zato ga ni mogoče znova narediti iz njegovih teles. Razveljavi korake do njega ali razdruži skupino, da spremeniš člene same.",
   "flexi.reeditOpened": "Flexi zgibi so odprti na svežnju, kot je bil narejen: spremeni nastavitve in znova naredi člene.",
   "flexi.error.outside": "Zgib {joint} leži zunaj telesa. Premakni ga na telo ali ga odstrani.",
-  "flexi.error.loose": "Člen {link} bi razpadel na {pieces} kose: rez gre tudi skozi drug del telesa, od {from} do {to} mm od začetka, kjer ga ne drži noben zgib. Premakni zgib tako, da njegov rez prečka telo samo enkrat.",
+  "flexi.error.loose": "Člen {link} bi razpadel na {pieces} kose: rez gre tudi skozi drug del telesa, od {from} do {to} od začetka, kjer ga ne drži noben zgib. Premakni zgib tako, da njegov rez prečka telo samo enkrat.",
   "flexi.warning.crossed": "Rez tu prečka {parts} dele telesa. Zgib dobi samo največji; drugi so prerezani in se lahko odlomijo.",
   "flexi.byHand": "Zgibe postavi ročno",
   "flexi.byHandHint": "Klikni na telo, da dodaš zgib v kliknjeni del (Shift+klik: v vsak del, ki ga rez tam prečka); povleci ročaj nad zgibom, da ga premakneš.",

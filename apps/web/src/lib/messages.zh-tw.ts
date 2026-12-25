@@ -912,7 +912,7 @@ export const MESSAGES_ZH_TW: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "這個可撓組合在產生後被旋轉、鏡像或縮放過，因此無法再從原模型重新產生。請復原回到那一步，或取消組合以直接修改各節。",
   "flexi.reeditOpened": "已按產生時的狀態在組合上開啟可撓關節：修改設定後重新產生各節。",
   "flexi.error.outside": "關節 {joint} 不在模型上。請把它移到模型上或刪除。",
-  "flexi.error.loose": "第 {link} 節會散成 {pieces} 塊：切口在距起點 {from} 到 {to} mm 處還穿過了模型的另一部分，而那裡沒有關節把它連住。請移動關節，使其切口只穿過模型一次。",
+  "flexi.error.loose": "第 {link} 節會散成 {pieces} 塊：切口在距起點 {from} 到 {to} 處還穿過了模型的另一部分，而那裡沒有關節把它連住。請移動關節，使其切口只穿過模型一次。",
   "flexi.warning.crossed": "此處切口穿過模型的 {parts} 個部分。只有最大的部分會得到關節；其餘部分會被切斷，可能鬆脫。",
   "flexi.byHand": "手動放置關節",
   "flexi.byHandHint": "按一下模型，在所點的部分加入關節（Shift+按一下：在此處切口穿過的每個部分都加入）；拖曳關節上方的控點可移動它。",

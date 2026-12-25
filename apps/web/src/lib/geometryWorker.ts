@@ -432,20 +432,20 @@ export function articulateShapesOffThread(targets: readonly WorkplaneShape[], op
 }
 
 /** flexiTestStrips (lib/flexiJoints.ts) off the page: short bars with one joint each, at a few clearances. */
-export function flexiTestStripsOffThread(source: WorkplaneShape, options: FlexiOptions, width: number, height: number, beside: { x: number; z: number; step: number }, signal?: AbortSignal): Promise<FlexiTestResult> {
-  const onPage = () => flexiTestStrips(source, options, width, height, beside);
+export function flexiTestStripsOffThread(source: WorkplaneShape, options: FlexiOptions, width: number, height: number, beside: { x: number; z: number; step: number }, signal?: AbortSignal, workspace?: FlexiLengthWorkspace): Promise<FlexiTestResult> {
+  const onPage = () => flexiTestStrips(source, options, width, height, beside, workspace);
   if (containsText([source])) return onPage();
-  return runGeometryTask<FlexiTestResult>("flexiTest", { source, options, width, height, beside }, onPage, () => ({ strips: null, error: t("status.computeTimedOut") }), signal);
+  return runGeometryTask<FlexiTestResult>("flexiTest", { source, options, width, height, beside, workspace }, onPage, () => ({ strips: null, error: t("status.computeTimedOut") }), signal);
 }
 
 /**
  * previewFlexiShapes (lib/flexiJoints.ts) off the page, quietly: where the Flexi panel's joints would go and whether each
  * fits, while its numbers change. A preview the signal calls off never answers.
  */
-export function previewFlexiShapesOffThread(targets: readonly WorkplaneShape[], options: FlexiOptions, signal?: AbortSignal): Promise<FlexiPreview> {
-  const onPage = () => previewFlexiShapes([...targets], options);
+export function previewFlexiShapesOffThread(targets: readonly WorkplaneShape[], options: FlexiOptions, signal?: AbortSignal, workspace?: FlexiLengthWorkspace): Promise<FlexiPreview> {
+  const onPage = () => previewFlexiShapes([...targets], options, workspace);
   if (containsText([...targets])) return onPage();
-  return runGeometryTask<FlexiPreview>("flexiPreview", { targets: [...targets], options }, onPage, () => {
+  return runGeometryTask<FlexiPreview>("flexiPreview", { targets: [...targets], options, workspace }, onPage, () => {
     throw new Error(t("status.computeTimedOut"));
   }, signal, true);
 }

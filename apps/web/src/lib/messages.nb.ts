@@ -944,7 +944,7 @@ export const MESSAGES_NB: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "Denne flexi-bunten er dreid, speilet eller endret i størrelse siden den ble laget, så den kan ikke lages på nytt fra emnene sine. Angre tilbake til den, eller del opp grupperingen for å endre selve delene.",
   "flexi.reeditOpened": "Flexi-ledd åpnet på bunten slik den ble laget: endre innstillingene og lag delene på nytt.",
   "flexi.error.outside": "Ledd {joint} ligger utenfor emnet. Flytt det inn på emnet eller fjern det.",
-  "flexi.error.loose": "Del {link} ville falle fra hverandre i {pieces} biter: et kutt går også gjennom en annen del av emnet, mellom {from} og {to} mm fra starten, der ingen ledd holder det. Flytt leddet så kuttet bare krysser emnet én gang.",
+  "flexi.error.loose": "Del {link} ville falle fra hverandre i {pieces} biter: et kutt går også gjennom en annen del av emnet, mellom {from} og {to} fra starten, der ingen ledd holder det. Flytt leddet så kuttet bare krysser emnet én gang.",
   "flexi.warning.crossed": "Kuttet krysser {parts} deler av emnet her. Bare den største får leddet; de andre kuttes over og kan løsne.",
   "flexi.byHand": "Plasser ledd for hånd",
   "flexi.byHandHint": "Klikk på emnet for å legge til et ledd i delen du klikket på (Shift+klikk: i hver del kuttet krysser der); dra håndtaket over et ledd for å flytte det.",

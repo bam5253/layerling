@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { exportLylProject, importLylProject } from "@/lib/lylProject";
 import { editorHistoryEntry } from "@/lib/editorHistory";
+import { collectReferencedAssetIds, withoutLinksOutside } from "@/lib/newDesignFromSelection";
 import { canonicalizeShape } from "@/lib/workplaneShapes";
 import { DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE } from "@/lib/workplaneSettings";
 import type { WorkplaneShape } from "@/types/layerling";
@@ -56,5 +57,12 @@ describe("a flexi bundle's recipe in the project file", () => {
     expect(loaded.flexiSource?.anchor).toEqual(bundle.flexiSource?.anchor);
     expect(loaded.flexiSource?.before).toHaveLength(1);
     expect(loaded.flexiSource?.before[0]).toMatchObject({ id: "bar", kind: "box", width: 80, depth: 16, height: 8 });
+  });
+
+  it("takes what the bodies before the cut need into a new design from the selection", () => {
+    const before = { ...mesh("scan", 0), importedMesh: { ...mesh("scan", 0).importedMesh!, assetId: "asset-scan" }, moldOf: { master: "gone" } } as unknown as WorkplaneShape;
+    const bundle = { ...mesh("flexi", 0), groupedShapes: [mesh("link-1", -20)], flexiSource: { settings: { options: {}, joints: 1 }, before: [before], anchor: {} } } as unknown as WorkplaneShape;
+    expect([...collectReferencedAssetIds([bundle])]).toEqual(["asset-scan"]);
+    expect(withoutLinksOutside([bundle])[0].flexiSource?.before[0].moldOf).toBeUndefined();
   });
 });

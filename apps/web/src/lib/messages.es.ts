@@ -958,7 +958,7 @@ export const MESSAGES_ES: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "Este grupo flexi se ha girado, reflejado o redimensionado desde que se creó, así que no puede volver a crearse a partir de sus cuerpos. Deshaz hasta él o desagrúpalo para cambiar los propios eslabones.",
   "flexi.reeditOpened": "Articulaciones flexi abiertas sobre el grupo tal como se creó: cambia los ajustes y vuelve a crear los eslabones.",
   "flexi.error.outside": "La articulación {joint} está fuera del cuerpo. Muévela sobre el cuerpo o elimínala.",
-  "flexi.error.loose": "El eslabón {link} se separaría en {pieces} piezas: un corte también atraviesa otra parte del cuerpo, entre {from} y {to} mm desde el inicio, donde no hay articulación que lo sujete. Mueve la articulación para que su corte cruce el cuerpo una sola vez.",
+  "flexi.error.loose": "El eslabón {link} se separaría en {pieces} piezas: un corte también atraviesa otra parte del cuerpo, entre {from} y {to} desde el inicio, donde no hay articulación que lo sujete. Mueve la articulación para que su corte cruce el cuerpo una sola vez.",
   "flexi.warning.crossed": "Aquí el corte cruza {parts} partes del cuerpo. Solo la más grande recibe la articulación; las demás se cortan y pueden soltarse.",
   "flexi.byHand": "Colocar articulaciones a mano",
   "flexi.byHandHint": "Haz clic en el cuerpo para añadir una articulación en la parte pulsada (Mayús+clic: en cada parte que cruza el corte ahí); arrastra el tirador sobre una articulación para moverla.",

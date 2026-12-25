@@ -944,7 +944,7 @@ export const MESSAGES_PT_PT: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "Este conjunto flexível foi rodado, espelhado ou redimensionado desde que foi criado, por isso não pode ser criado de novo a partir dos corpos. Anula até ele ou desagrupa-o para alterar os próprios segmentos.",
   "flexi.reeditOpened": "Articulações flexíveis abertas no conjunto tal como foi criado: altera as definições e cria os segmentos de novo.",
   "flexi.error.outside": "A articulação {joint} está fora do corpo. Move-a para o corpo ou remove-a.",
-  "flexi.error.loose": "O segmento {link} desfazia-se em {pieces} peças: um corte passa também por outra parte do corpo, entre {from} e {to} mm do início, onde não há articulação que o segure. Move a articulação para que o corte atravesse o corpo uma só vez.",
+  "flexi.error.loose": "O segmento {link} desfazia-se em {pieces} peças: um corte passa também por outra parte do corpo, entre {from} e {to} do início, onde não há articulação que o segure. Move a articulação para que o corte atravesse o corpo uma só vez.",
   "flexi.warning.crossed": "Aqui o corte atravessa {parts} partes do corpo. Só a maior recebe a articulação; as outras são cortadas e podem soltar-se.",
   "flexi.byHand": "Colocar articulações à mão",
   "flexi.byHandHint": "Clica no corpo para adicionar uma articulação na parte clicada (Shift+clique: em cada parte que o corte atravessa aí); arrasta a pega por cima de uma articulação para a mover.",

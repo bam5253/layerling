@@ -2492,7 +2492,8 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
     // Each joint's gap: what is neither side's within its strip, turned back into the body's frame; ring links' rings.
     const gaps: ManifoldSolid[] = [];
     const added: ManifoldSolid[] = [];
-    const probes: { a: ManifoldSolid; b: ManifoldSolid }[] = [];
+    // `endA` and `endB`: how many pieces that side may have where the body ends too soon for a slice, else null.
+    const probes: { a: ManifoldSolid; b: ManifoldSolid; endA: number | null; endB: number | null }[] = [];
     joints.forEach((joint, index) => {
       const site = sites[index];
       const sides = sidesOf(runtime, joint, options.clearance, low, high, far, created);
@@ -2527,7 +2528,26 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
         if (moved !== piece) created.push(moved);
         return moved;
       };
-      probes.push({ a: slice(u - reach - 1.5), b: slice(u + reach + 0.5) });
+      // Near the body's end the slice lies beyond it: there a knuckle joint's own side, out to the slice, tells instead
+      // (planJoints sizes the first one so its short link stays whole). The other joints leave too little body there.
+      const probe = (from: number, side: ManifoldSolid, near: number) => {
+        const beyond = slice(from);
+        const shared = local.intersect(beyond);
+        created.push(shared);
+        if (joint.bend !== "side" || shared.volume() > 1e-3) return { solid: beyond, end: null };
+        const block = runtime.Manifold.cube([reach + 1.5, site.slab[1] - site.slab[0], high - low]);
+        created.push(block);
+        const span = block.translate([near, site.slab[0], low]);
+        created.push(span);
+        const region = span.intersect(side);
+        created.push(region);
+        const moved = outOfCut(region, site);
+        if (moved !== region) created.push(moved);
+        return { solid: moved, end: site.stacked };
+      };
+      const before = probe(u - reach - 1.5, sides.a, u - reach - 1.5);
+      const after = probe(u + reach + 0.5, sides.b, u);
+      probes.push({ a: before.solid, b: after.solid, endA: before.end, endB: after.end });
     });
     const allGaps = runtime.Manifold.union(gaps);
     created.push(allGaps);
@@ -2551,6 +2571,11 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
       // A living hinge keeps its two sides one piece on purpose.
       const living = joints[index].bend === "fold" && (joints[index].plan as FlexiFoldPlan).living;
       if (!living && sideOf.some((sides) => sides[index].a && sides[index].b)) return { error: { code: "fused", joint: sites[index].cut + 1 } };
+    }
+    // A short end the joint cut into several pieces: only one of them holds the joint.
+    for (const [index, probe] of probes.entries()) {
+      const split = (side: "a" | "b", allowed: number | null) => allowed !== null && sideOf.filter((sides) => sides[index][side]).length > allowed;
+      if (split("a", probe.endA) || split("b", probe.endB)) return { error: { code: "tooShort" } };
     }
     const order = kept
       .map((piece, index) => {
@@ -2621,7 +2646,7 @@ export type FlexiPreview = {
  * Where the joints would go and whether each fits, without making the links: for the preview drawn on the body while the
  * panel's numbers change. Every joint is checked on its own, so the preview can mark each one that does not fit.
  */
-export function previewSolid(runtime: ManifoldToplevel, body: ManifoldSolid, given: FlexiOptions): FlexiPreview {
+export function previewSolid(runtime: ManifoldToplevel, body: ManifoldSolid, given: FlexiOptions, workspace?: FlexiLengthWorkspace): FlexiPreview {
   const created: { delete?: () => void }[] = [];
   try {
     const setup = flexiSetup(body, given, created);
@@ -2664,11 +2689,11 @@ export function previewSolid(runtime: ManifoldToplevel, body: ManifoldSolid, giv
             })(),
             joint: world(pointOutOfCut([site.pivot[0], jointV, jointW], site)),
             radius,
-            problem: outside ? flexiErrorMessage({ code: "outside", joint: index + 1 }) : plan ? null : flexiErrorMessage(entry as FlexiError),
+            problem: outside ? flexiErrorMessage({ code: "outside", joint: index + 1 }) : plan ? null : flexiErrorMessage(entry as FlexiError, workspace),
             stacked: site.stacked,
           };
         });
-      const problem = outside ? flexiErrorMessage({ code: "outside", joint: index + 1 }) : parts.find((part) => part.problem)?.problem ?? (parts.length ? null : flexiErrorMessage({ code: "tooThin", joint: index + 1, value: 0 }));
+      const problem = outside ? flexiErrorMessage({ code: "outside", joint: index + 1 }) : parts.find((part) => part.problem)?.problem ?? (parts.length ? null : flexiErrorMessage({ code: "tooThin", joint: index + 1, value: 0 }, workspace));
       const stacked = parts.find((part) => part.stacked > 1);
       return {
         at: cut.u - start,
@@ -2781,14 +2806,14 @@ export async function articulateShapes(targets: readonly WorkplaneShape[], given
 }
 
 /** Where the joints on the selected bodies would go and whether each fits (previewSolid), without making the links. */
-export async function previewFlexiShapes(targets: readonly WorkplaneShape[], given: FlexiOptions): Promise<FlexiPreview> {
+export async function previewFlexiShapes(targets: readonly WorkplaneShape[], given: FlexiOptions, workspace?: FlexiLengthWorkspace): Promise<FlexiPreview> {
   const created: ManifoldSolid[] = [];
   const failed = (error: string): FlexiPreview => ({ axis: given.axis ?? "x", normal: [1, 0, 0], side: [0, 0, -1], start: 0, length: 0, joints: [], error, fewer: false });
   try {
     const runtime = await getManifoldRuntime();
     const built = flexiBody(runtime, targets, created);
     if ("error" in built) return failed(built.error);
-    return previewSolid(runtime, built.body, given);
+    return previewSolid(runtime, built.body, given, workspace);
   } catch (error) {
     return failed(flexiErrorMessage({ code: "kernel", message: error instanceof Error ? error.message : String(error ?? "") }));
   } finally {
@@ -2840,12 +2865,12 @@ export function flexiTestSolids(runtime: ManifoldToplevel, given: FlexiOptions, 
 }
 
 /** The test strip's bars as bodies of the scene, named after their clearance (flexiTestSolids). */
-export async function flexiTestStrips(source: WorkplaneShape, given: FlexiOptions, width: number, height: number, beside: { x: number; z: number; step: number }): Promise<FlexiTestResult> {
+export async function flexiTestStrips(source: WorkplaneShape, given: FlexiOptions, width: number, height: number, beside: { x: number; z: number; step: number }, workspace?: FlexiLengthWorkspace): Promise<FlexiTestResult> {
   const created: ManifoldSolid[] = [];
   try {
     const runtime = await getManifoldRuntime();
     const solids = flexiTestSolids(runtime, given, width, height, beside);
-    if ("error" in solids) return { strips: null, error: flexiErrorMessage(solids.error) };
+    if ("error" in solids) return { strips: null, error: flexiErrorMessage(solids.error, workspace) };
     solids.forEach((strip) => created.push(...strip.links));
     const strips: { clearance: number; links: WorkplaneShape[] }[] = [];
     for (const [index, strip] of solids.entries()) {

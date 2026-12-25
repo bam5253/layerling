@@ -944,7 +944,7 @@ export const MESSAGES_PL: Partial<Record<MessageKey | PluralMessageKey, string>>
   "flexi.error.reeditChanged": "Ten zestaw flexi został obrócony, odbity lub przeskalowany od czasu utworzenia, więc nie da się go utworzyć ponownie z jego brył. Cofnij do niego albo rozgrupuj, aby zmienić same ogniwa.",
   "flexi.reeditOpened": "Przeguby flexi otwarte na zestawie takim, jakim go utworzono: zmień ustawienia i utwórz ogniwa ponownie.",
   "flexi.error.outside": "Przegub {joint} leży poza bryłą. Przesuń go na bryłę lub usuń.",
-  "flexi.error.loose": "Ogniwo {link} rozpadłoby się na {pieces} części: cięcie przechodzi też przez inną część bryły, między {from} a {to} mm od początku, gdzie żaden przegub go nie trzyma. Przesuń przegub tak, aby jego cięcie przecinało bryłę tylko raz.",
+  "flexi.error.loose": "Ogniwo {link} rozpadłoby się na {pieces} części: cięcie przechodzi też przez inną część bryły, między {from} a {to} od początku, gdzie żaden przegub go nie trzyma. Przesuń przegub tak, aby jego cięcie przecinało bryłę tylko raz.",
   "flexi.warning.crossed": "Cięcie przecina tutaj {parts} części bryły. Tylko największa dostaje przegub; pozostałe zostają przecięte i mogą się odłączyć.",
   "flexi.byHand": "Rozmieść przeguby ręcznie",
   "flexi.byHandHint": "Kliknij bryłę, aby dodać przegub w klikniętej części (Shift+klik: w każdej części, którą przecina tam cięcie); przeciągnij uchwyt nad przegubem, aby go przesunąć.",

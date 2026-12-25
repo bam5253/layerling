@@ -946,7 +946,7 @@ export const MESSAGES_FR: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "Ce groupe flexi a été tourné, mis en miroir ou redimensionné depuis sa création : il ne peut pas être refait depuis ses corps. Annulez jusqu’à lui, ou dégroupez-le pour modifier les maillons eux-mêmes.",
   "flexi.reeditOpened": "Articulations flexi ouvertes sur le groupe tel qu’il a été fait : modifiez les réglages et refaites les maillons.",
   "flexi.error.outside": "L’articulation {joint} est hors du corps. Déplacez-la sur le corps ou supprimez-la.",
-  "flexi.error.loose": "Le maillon {link} se séparerait en {pieces} morceaux : une coupe traverse aussi une autre partie du corps, entre {from} et {to} mm du début, où aucune articulation ne la retient. Déplacez l’articulation pour que sa coupe ne traverse le corps qu’une fois.",
+  "flexi.error.loose": "Le maillon {link} se séparerait en {pieces} morceaux : une coupe traverse aussi une autre partie du corps, entre {from} et {to} du début, où aucune articulation ne la retient. Déplacez l’articulation pour que sa coupe ne traverse le corps qu’une fois.",
   "flexi.warning.crossed": "La coupe traverse ici {parts} parties du corps. Seule la plus grande reçoit l’articulation ; les autres sont coupées et peuvent se détacher.",
   "flexi.byHand": "Placer les articulations à la main",
   "flexi.byHandHint": "Cliquez sur le corps pour ajouter une articulation dans la partie cliquée (Maj+clic : dans chaque partie que la coupe traverse là) ; faites glisser la poignée au-dessus d’une articulation pour la déplacer.",

@@ -948,7 +948,7 @@ export const MESSAGES_IT: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "Questo gruppo flessibile è stato ruotato, specchiato o ridimensionato dopo la creazione, quindi non può essere ricreato dai suoi corpi. Annulla fino a quel punto, oppure separalo per modificare direttamente i segmenti.",
   "flexi.reeditOpened": "Giunti flessibili aperti sul gruppo così com'era stato creato: modifica le impostazioni e ricrea i segmenti.",
   "flexi.error.outside": "Il giunto {joint} è fuori dal corpo. Spostalo sul corpo o rimuovilo.",
-  "flexi.error.loose": "Il segmento {link} si dividerebbe in {pieces} pezzi: un taglio attraversa anche un'altra parte del corpo, tra {from} e {to} mm dall'inizio, dove nessun giunto lo trattiene. Sposta il giunto in modo che il suo taglio attraversi il corpo una sola volta.",
+  "flexi.error.loose": "Il segmento {link} si dividerebbe in {pieces} pezzi: un taglio attraversa anche un'altra parte del corpo, tra {from} e {to} dall'inizio, dove nessun giunto lo trattiene. Sposta il giunto in modo che il suo taglio attraversi il corpo una sola volta.",
   "flexi.warning.crossed": "Qui il taglio attraversa {parts} parti del corpo. Solo la più grande riceve il giunto; le altre vengono tagliate e potrebbero staccarsi.",
   "flexi.byHand": "Posiziona i giunti a mano",
   "flexi.byHandHint": "Fai clic sul corpo per aggiungere un giunto nella parte cliccata (Maiusc+clic: in ogni parte che il taglio attraversa lì); trascina la maniglia sopra un giunto per spostarlo.",

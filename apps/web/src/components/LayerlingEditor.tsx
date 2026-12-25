@@ -13408,7 +13408,9 @@ export function LayerlingEditor({
   // Where the joints would go and whether each fits, worked out a moment after the panel's numbers change (as the
   // support rib's preview is), and drawn on the body.
   const [flexiPreview, setFlexiPreview] = useState<{ key: string; result: FlexiPreview } | null>(null);
-  const flexiPreviewKey = flexiTool ? JSON.stringify([flexiTool.targetIds, Boolean(flexiTool.sourceShapes), flexiToolOptions(flexiTool)]) : null;
+  // Its messages give lengths in the design's units, so another unit works it out again.
+  const flexiUnits = { units: workspaceSettings.units, scale: workspaceSettings.scale, accuracy: workspaceSettings.accuracy, inchFormat: workspaceSettings.inchFormat };
+  const flexiPreviewKey = flexiTool ? JSON.stringify([flexiTool.targetIds, Boolean(flexiTool.sourceShapes), flexiToolOptions(flexiTool), flexiUnits]) : null;
   useEffect(() => {
     if (!flexiTool || !flexiPreviewKey) {
       setFlexiPreview(null);
@@ -13419,7 +13421,7 @@ export function LayerlingEditor({
     const options = normalizeFlexiOptions(flexiToolOptions(flexiTool));
     const abort = new AbortController();
     const timer = window.setTimeout(() => {
-      void previewFlexiShapesOffThread(targets, options, abort.signal)
+      void previewFlexiShapesOffThread(targets, options, abort.signal, flexiUnits)
         .then((result) => {
           if (!abort.signal.aborted) setFlexiPreview({ key: flexiPreviewKey, result });
         })
@@ -13518,7 +13520,7 @@ export function LayerlingEditor({
     const beside = axis === "x" ? { x: bounds.minX, z: bounds.maxZ + 10, step: width + 8 } : { x: bounds.maxX + 10, z: bounds.minZ, step: width + 8 };
     const options = normalizeFlexiOptions({ ...flexiToolOptions(tool), axis });
     setFlexiTool((current) => current ? { ...current, busy: true, error: null } : current);
-    void flexiTestStripsOffThread(source, options, width, height, beside).then((made) => {
+    void flexiTestStripsOffThread(source, options, width, height, beside, undefined, workspaceSettingsRef.current).then((made) => {
       if (!made.strips) {
         setFlexiTool((current) => current ? { ...current, busy: false, error: made.error } : current);
         return;

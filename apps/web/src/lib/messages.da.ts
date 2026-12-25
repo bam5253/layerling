@@ -184,7 +184,7 @@ export const MESSAGES_DA: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "Dette flexi-bundt er drejet, spejlet eller ændret i størrelse, siden det blev lavet, så det kan ikke laves igen ud fra sine emner. Fortryd tilbage til det, eller opløs grupperingen for at ændre selve stykkerne.",
   "flexi.reeditOpened": "Flexi-led åbnet på bundtet, som det blev lavet: ret indstillingerne, og lav stykkerne igen.",
   "flexi.error.outside": "Led {joint} ligger uden for emnet. Flyt det ind på emnet, eller fjern det.",
-  "flexi.error.loose": "Stykke {link} ville falde fra hinanden i {pieces} dele: et snit går også gennem en anden del af emnet, mellem {from} og {to} mm fra starten, hvor intet led holder det. Flyt leddet, så dets snit kun krydser emnet én gang.",
+  "flexi.error.loose": "Stykke {link} ville falde fra hinanden i {pieces} dele: et snit går også gennem en anden del af emnet, mellem {from} og {to} fra starten, hvor intet led holder det. Flyt leddet, så dets snit kun krydser emnet én gang.",
   "flexi.warning.crossed": "Snittet krydser {parts} dele af emnet her. Kun den største får leddet; de andre skæres igennem og kan gå løs.",
   "flexi.byHand": "Placér led i hånden",
   "flexi.byHandHint": "Klik på emnet for at tilføje et led i den del, der blev klikket på (Shift+klik: i hver del, snittet krydser der); træk i håndtaget over et led for at flytte det.",

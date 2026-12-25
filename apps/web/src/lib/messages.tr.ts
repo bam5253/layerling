@@ -944,7 +944,7 @@ export const MESSAGES_TR: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "Bu esnek grup oluşturulduktan sonra döndürülmüş, aynalanmış veya yeniden boyutlandırılmış, bu yüzden gövdelerinden yeniden oluşturulamaz. Ona kadar geri alın ya da halkaları doğrudan değiştirmek için grubu çözün.",
   "flexi.reeditOpened": "Esnek eklemler, grubun oluşturulduğu hali üzerinde açıldı: ayarları değiştirin ve halkaları yeniden oluşturun.",
   "flexi.error.outside": "{joint}. eklem gövdenin dışında. Gövdenin üzerine taşıyın ya da kaldırın.",
-  "flexi.error.loose": "{link}. halka {pieces} parçaya ayrılır: bir kesim, başlangıçtan {from} ile {to} mm arasında gövdenin başka bir parçasından da geçiyor ve orada onu tutacak eklem yok. Eklemi, kesimi gövdeyi yalnızca bir kez kesecek şekilde taşıyın.",
+  "flexi.error.loose": "{link}. halka {pieces} parçaya ayrılır: bir kesim, başlangıçtan {from} ile {to} arasında gövdenin başka bir parçasından da geçiyor ve orada onu tutacak eklem yok. Eklemi, kesimi gövdeyi yalnızca bir kez kesecek şekilde taşıyın.",
   "flexi.warning.crossed": "Kesim burada gövdenin {parts} parçasını kesiyor. Eklemi yalnızca en büyüğü alır; diğerleri kesilir ve ayrılabilir.",
   "flexi.byHand": "Eklemleri elle yerleştir",
   "flexi.byHandHint": "Tıklanan parçaya eklem eklemek için gövdeye tıklayın (Shift+tıklama: kesimin orada kestiği her parçaya); taşımak için eklemin üzerindeki tutamacı sürükleyin.",

@@ -955,7 +955,7 @@ export const MESSAGES_DE: Record<MessageKey, string> = {
   "flexi.error.reeditChanged": "Dieses Flexi-Bündel wurde seit dem Erstellen gedreht, gespiegelt oder in der Größe geändert, deshalb lässt es sich nicht aus seinen Körpern neu machen. Mach die Schritte bis dorthin rückgängig, oder heb die Gruppe auf, um die Glieder selbst zu ändern.",
   "flexi.reeditOpened": "Flexi-Gelenke für das Bündel geöffnet, wie es gemacht wurde: Ändere die Einstellungen und mach die Glieder neu.",
   "flexi.error.outside": "Gelenk {joint} liegt neben dem Körper. Schiebe es auf den Körper oder entferne es.",
-  "flexi.error.loose": "Glied {link} würde in {pieces} Teile zerfallen: Ein Schnitt geht auch durch einen anderen Teil des Körpers, {from} bis {to} mm vom Anfang, wo kein Gelenk ihn hält. Verschiebe das Gelenk so, dass sein Schnitt den Körper nur einmal kreuzt.",
+  "flexi.error.loose": "Glied {link} würde in {pieces} Teile zerfallen: Ein Schnitt geht auch durch einen anderen Teil des Körpers, {from} bis {to} vom Anfang, wo kein Gelenk ihn hält. Verschiebe das Gelenk so, dass sein Schnitt den Körper nur einmal kreuzt.",
   "flexi.warning.crossed": "Der Schnitt kreuzt hier {parts} Teile des Körpers. Nur der größte bekommt das Gelenk; die anderen werden durchgeschnitten und können sich lösen.",
   "flexi.byHand": "Gelenke von Hand setzen",
   "flexi.byHandHint": "Klicke auf den Körper, um ein Gelenk im angeklickten Teil hinzuzufügen (Umschalt+Klick: in jedem Teil, den der Schnitt dort kreuzt); zieh am Griff über einem Gelenk, um es zu verschieben.",

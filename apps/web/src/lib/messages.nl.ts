@@ -955,7 +955,7 @@ export const MESSAGES_NL: Record<MessageKey, string> = {
   "flexi.error.reeditChanged": "Deze flexibundel is sinds het maken gedraaid, gespiegeld of geschaald, dus hij kan niet opnieuw uit zijn lichamen gemaakt worden. Maak de stappen ongedaan of hef de groep op om de schakels zelf te wijzigen.",
   "flexi.reeditOpened": "Flexi-scharnieren geopend op de bundel zoals hij gemaakt is: wijzig de instellingen en maak de schakels opnieuw.",
   "flexi.error.outside": "Scharnier {joint} ligt naast het lichaam. Verplaats het op het lichaam of verwijder het.",
-  "flexi.error.loose": "Schakel {link} zou in {pieces} stukken uiteenvallen: een snede loopt ook door een ander deel van het lichaam, tussen {from} en {to} mm vanaf het begin, waar geen scharnier het vasthoudt. Verplaats het scharnier zodat de snede het lichaam maar één keer kruist.",
+  "flexi.error.loose": "Schakel {link} zou in {pieces} stukken uiteenvallen: een snede loopt ook door een ander deel van het lichaam, tussen {from} en {to} vanaf het begin, waar geen scharnier het vasthoudt. Verplaats het scharnier zodat de snede het lichaam maar één keer kruist.",
   "flexi.warning.crossed": "De snede kruist hier {parts} delen van het lichaam. Alleen het grootste krijgt het scharnier; de andere worden doorgesneden en kunnen loskomen.",
   "flexi.byHand": "Scharnieren met de hand plaatsen",
   "flexi.byHandHint": "Klik op het lichaam om een scharnier toe te voegen in het aangeklikte deel (Shift+klik: in elk deel dat de snede daar kruist); sleep de greep boven een scharnier om het te verplaatsen.",

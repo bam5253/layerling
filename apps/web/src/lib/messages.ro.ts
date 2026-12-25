@@ -961,7 +961,7 @@ export const MESSAGES_RO: Partial<Record<MessageKey | PluralMessageKey, string>>
   "flexi.error.reeditChanged": "Acest pachet flexi a fost rotit, oglindit sau redimensionat de când a fost creat, așa că nu mai poate fi refăcut din corpurile sale. Anulează până la el sau degrupează-l ca să modifici zalele direct.",
   "flexi.reeditOpened": "Articulațiile flexi s-au deschis pe pachet așa cum a fost creat: schimbă setările și refă zalele.",
   "flexi.error.outside": "Articulația {joint} se află în afara corpului. Mut-o pe corp sau elimin-o.",
-  "flexi.error.loose": "Zaua {link} s-ar desface în {pieces} bucăți: o tăietură trece și printr-o altă parte a corpului, între {from} și {to} mm de la început, unde nicio articulație nu o ține. Mută articulația astfel încât tăietura ei să traverseze corpul o singură dată.",
+  "flexi.error.loose": "Zaua {link} s-ar desface în {pieces} bucăți: o tăietură trece și printr-o altă parte a corpului, între {from} și {to} de la început, unde nicio articulație nu o ține. Mută articulația astfel încât tăietura ei să traverseze corpul o singură dată.",
   "flexi.warning.crossed": "Aici tăietura traversează {parts} părți ale corpului. Doar cea mai mare primește articulația; celelalte sunt tăiate și se pot desprinde.",
   "flexi.byHand": "Plasează articulațiile manual",
   "flexi.byHandHint": "Dă clic pe corp ca să adaugi o articulație în partea pe care ai dat clic (Shift+clic: în fiecare parte pe care o traversează tăietura acolo); trage mânerul de deasupra unei articulații ca s-o muți.",

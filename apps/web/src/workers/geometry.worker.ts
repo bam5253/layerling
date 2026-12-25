@@ -93,11 +93,11 @@ async function handleRequest(event: MessageEvent<GeometryWorkerRequest>) {
       const { targets, options } = args as { targets: WorkplaneShape[]; options: AdapterOptions };
       result = await adapterForShapes(targets, options);
     } else if (request.task === "flexiTest") {
-      const { source, options, width, height, beside } = args as { source: WorkplaneShape; options: FlexiOptions; width: number; height: number; beside: { x: number; z: number; step: number } };
-      result = await flexiTestStrips(source, options, width, height, beside);
+      const { source, options, width, height, beside, workspace } = args as { source: WorkplaneShape; options: FlexiOptions; width: number; height: number; beside: { x: number; z: number; step: number }; workspace?: FlexiLengthWorkspace };
+      result = await flexiTestStrips(source, options, width, height, beside, workspace);
     } else if (request.task === "flexiPreview") {
-      const { targets, options } = args as { targets: WorkplaneShape[]; options: FlexiOptions };
-      result = await previewFlexiShapes(targets, options);
+      const { targets, options, workspace } = args as { targets: WorkplaneShape[]; options: FlexiOptions; workspace?: FlexiLengthWorkspace };
+      result = await previewFlexiShapes(targets, options, workspace);
     } else if (request.task === "clearance") {
       const { source, options } = args as { source: WorkplaneShape[]; options: Partial<ClearanceOptions> };
       result = await checkClearance(source, options);

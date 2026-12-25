@@ -956,7 +956,7 @@ export const MESSAGES_EN = {
   "flexi.error.reeditChanged": "This flexi bundle was turned, mirrored or resized since it was made, so it cannot be made again from its bodies. Undo back to it, or ungroup it to change the links themselves.",
   "flexi.reeditOpened": "Flexi joints opened on the bundle as it was made: change the settings and make the links again.",
   "flexi.error.outside": "Joint {joint} lies off the body. Move it onto the body or remove it.",
-  "flexi.error.loose": "Link {link} would fall apart into {pieces} pieces: a cut also runs through another part of the body, between {from} and {to} mm from the start, where there is no joint to hold it. Move the joint so its cut crosses the body only once.",
+  "flexi.error.loose": "Link {link} would fall apart into {pieces} pieces: a cut also runs through another part of the body, between {from} and {to} from the start, where there is no joint to hold it. Move the joint so its cut crosses the body only once.",
   "flexi.warning.crossed": "The cut crosses {parts} parts of the body here. Only the largest gets the joint; the others are cut through and may come loose.",
   "flexi.byHand": "Place joints by hand",
   "flexi.byHandHint": "Click on the body to add a joint in the part clicked (Shift+click: in every part the cut crosses there); drag the handle above a joint to move it.",

@@ -944,7 +944,7 @@ export const MESSAGES_FI: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "Tätä flexi-nippua on käännetty, peilattu tai sen kokoa muutettu tekemisen jälkeen, joten sitä ei voi tehdä uudelleen kappaleistaan. Kumoa takaisin siihen tai pura ryhmitys muuttaaksesi itse paloja.",
   "flexi.reeditOpened": "Flexi-nivelet avattu nipulle sellaisena kuin se tehtiin: muuta asetuksia ja tee palat uudelleen.",
   "flexi.error.outside": "Nivel {joint} on kappaleen ulkopuolella. Siirrä se kappaleelle tai poista se.",
-  "flexi.error.loose": "Pala {link} hajoaisi {pieces} osaan: leikkaus kulkee myös kappaleen toisen osan läpi kohdassa {from}–{to} mm alusta, jossa mikään nivel ei pidä sitä. Siirrä niveltä niin, että sen leikkaus ylittää kappaleen vain kerran.",
+  "flexi.error.loose": "Pala {link} hajoaisi {pieces} osaan: leikkaus kulkee myös kappaleen toisen osan läpi kohdassa {from}–{to} alusta, jossa mikään nivel ei pidä sitä. Siirrä niveltä niin, että sen leikkaus ylittää kappaleen vain kerran.",
   "flexi.warning.crossed": "Leikkaus ylittää tässä {parts} kappaleen osaa. Vain suurin saa nivelen; muut leikkautuvat poikki ja voivat irrota.",
   "flexi.byHand": "Sijoita nivelet käsin",
   "flexi.byHandHint": "Napsauta kappaletta lisätäksesi nivelen napsautettuun osaan (Vaihto+napsautus: jokaiseen osaan, jonka leikkaus siinä ylittää); vedä nivelen yllä olevaa kahvaa siirtääksesi sitä.",

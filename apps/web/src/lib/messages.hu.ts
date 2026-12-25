@@ -950,7 +950,7 @@ export const MESSAGES_HU: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "Ezt a flexi köteget elforgatták, tükrözték vagy átméretezték az elkészítése óta, ezért nem készíthető el újra a testeiből. Vonj vissza addig, vagy bontsd fel a csoportot a láncszemek módosításához.",
   "flexi.reeditOpened": "A flexi csuklók megnyitva a köteg elkészítéskori állapotán: módosítsd a beállításokat, és készítsd el újra a láncszemeket.",
   "flexi.error.outside": "A(z) {joint}. csukló a testen kívül van. Mozgasd a testre, vagy töröld.",
-  "flexi.error.loose": "A(z) {link}. láncszem {pieces} darabra esne szét: egy vágás a test egy másik részén is átmegy, a kezdettől {from} és {to} mm között, ahol nincs csukló, ami tartaná. Mozgasd a csuklót úgy, hogy a vágása csak egyszer keresztezze a testet.",
+  "flexi.error.loose": "A(z) {link}. láncszem {pieces} darabra esne szét: egy vágás a test egy másik részén is átmegy, a kezdettől {from} és {to} között, ahol nincs csukló, ami tartaná. Mozgasd a csuklót úgy, hogy a vágása csak egyszer keresztezze a testet.",
   "flexi.warning.crossed": "A vágás itt a test {parts} részét keresztezi. Csak a legnagyobb kapja a csuklót; a többit átvágja, és leválhatnak.",
   "flexi.byHand": "Csuklók kézi elhelyezése",
   "flexi.byHandHint": "Kattints a testre, hogy csuklót adj a kattintott részhez (Shift+kattintás: minden részhez, amelyet ott a vágás keresztez); a csukló feletti fogantyút húzva mozgathatod.",

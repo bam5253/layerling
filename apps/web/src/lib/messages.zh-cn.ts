@@ -912,7 +912,7 @@ export const MESSAGES_ZH_CN: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "这个柔性组合在生成后被旋转、镜像或缩放过，因此无法再从原模型重新生成。请撤销回到那一步，或取消组合以直接修改各节。",
   "flexi.reeditOpened": "已按生成时的状态在组合上打开柔性关节：修改设置后重新生成各节。",
   "flexi.error.outside": "关节 {joint} 不在模型上。请把它移到模型上或删除。",
-  "flexi.error.loose": "第 {link} 节会散成 {pieces} 块：切口在距起点 {from} 到 {to} mm 处还穿过了模型的另一部分，而那里没有关节把它连住。请移动关节，使其切口只穿过模型一次。",
+  "flexi.error.loose": "第 {link} 节会散成 {pieces} 块：切口在距起点 {from} 到 {to} 处还穿过了模型的另一部分，而那里没有关节把它连住。请移动关节，使其切口只穿过模型一次。",
   "flexi.warning.crossed": "此处切口穿过模型的 {parts} 个部分。只有最大的部分会得到关节；其余部分会被切断，可能松脱。",
   "flexi.byHand": "手动放置关节",
   "flexi.byHandHint": "单击模型，在所点的部分添加关节（Shift+单击：在此处切口穿过的每个部分都添加）；拖动关节上方的手柄可移动它。",

@@ -944,7 +944,7 @@ export const MESSAGES_MS: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "Himpunan flexi ini telah diputar, dicerminkan atau diubah saiz sejak dibuat, jadi ia tidak boleh dibuat semula daripada jasadnya. Buat asal kembali kepadanya, atau nyahkumpulan untuk mengubah pautan itu sendiri.",
   "flexi.reeditOpened": "Flexi joints dibuka pada himpunan seperti semasa dibuat: ubah tetapan dan buat pautan semula.",
   "flexi.error.outside": "Sendi {joint} berada di luar jasad. Alihkannya ke atas jasad atau buangnya.",
-  "flexi.error.loose": "Pautan {link} akan terburai kepada {pieces} bahagian: satu potongan juga melalui bahagian lain jasad, antara {from} dan {to} mm dari permulaan, di mana tiada sendi untuk memegangnya. Alihkan sendi supaya potongannya merentasi jasad sekali sahaja.",
+  "flexi.error.loose": "Pautan {link} akan terburai kepada {pieces} bahagian: satu potongan juga melalui bahagian lain jasad, antara {from} dan {to} dari permulaan, di mana tiada sendi untuk memegangnya. Alihkan sendi supaya potongannya merentasi jasad sekali sahaja.",
   "flexi.warning.crossed": "Potongan merentasi {parts} bahagian jasad di sini. Hanya yang terbesar mendapat sendi; yang lain dipotong dan mungkin tertanggal.",
   "flexi.byHand": "Letak sendi secara manual",
   "flexi.byHandHint": "Klik pada jasad untuk menambah sendi di bahagian yang diklik (Shift+klik: di setiap bahagian yang direntasi potongan di situ); seret pemegang di atas sendi untuk mengalihkannya.",

@@ -950,7 +950,7 @@ export const MESSAGES_SV: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "Den här flexibunten har vridits, speglats eller ändrats i storlek sedan den skapades, så den kan inte skapas igen från sina kroppar. Ångra tillbaka till den, eller dela upp gruppen för att ändra själva länkarna.",
   "flexi.reeditOpened": "Flexileder öppnades på bunten som den skapades: ändra inställningarna och skapa länkarna igen.",
   "flexi.error.outside": "Led {joint} ligger utanför kroppen. Flytta den till kroppen eller ta bort den.",
-  "flexi.error.loose": "Länk {link} skulle falla isär i {pieces} delar: ett snitt går också genom en annan del av kroppen, mellan {from} och {to} mm från början, där det inte finns någon led som håller ihop den. Flytta leden så att dess snitt bara korsar kroppen en gång.",
+  "flexi.error.loose": "Länk {link} skulle falla isär i {pieces} delar: ett snitt går också genom en annan del av kroppen, mellan {from} och {to} från början, där det inte finns någon led som håller ihop den. Flytta leden så att dess snitt bara korsar kroppen en gång.",
   "flexi.warning.crossed": "Snittet korsar {parts} delar av kroppen här. Bara den största får leden; de andra skärs igenom och kan lossna.",
   "flexi.byHand": "Placera leder för hand",
   "flexi.byHandHint": "Klicka på kroppen för att lägga till en led i den del du klickar på (Skift+klick: i varje del som snittet korsar där); dra handtaget ovanför en led för att flytta den.",

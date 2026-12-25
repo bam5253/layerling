@@ -944,7 +944,7 @@ export const MESSAGES_KO: Partial<Record<MessageKey, string>> = {
   "flexi.error.reeditChanged": "이 플렉시 묶음은 만든 뒤 회전, 대칭 또는 크기 변경되어 원래 몸체에서 다시 만들 수 없습니다. 그 시점까지 실행 취소하거나, 그룹을 해제해 마디 자체를 바꾸세요.",
   "flexi.reeditOpened": "만들었을 때의 묶음으로 플렉시 관절을 열었습니다. 설정을 바꾸고 마디를 다시 만드세요.",
   "flexi.error.outside": "관절 {joint}이(가) 몸체 밖에 있습니다. 몸체 위로 옮기거나 삭제하세요.",
-  "flexi.error.loose": "마디 {link}이(가) {pieces}조각으로 떨어집니다. 자른 선이 시작점에서 {from}~{to} mm 사이에서 몸체의 다른 부분도 지나는데, 그곳에는 붙잡아 줄 관절이 없습니다. 자른 선이 몸체를 한 번만 가로지르도록 관절을 옮기세요.",
+  "flexi.error.loose": "마디 {link}이(가) {pieces}조각으로 떨어집니다. 자른 선이 시작점에서 {from}~{to} 사이에서 몸체의 다른 부분도 지나는데, 그곳에는 붙잡아 줄 관절이 없습니다. 자른 선이 몸체를 한 번만 가로지르도록 관절을 옮기세요.",
   "flexi.warning.crossed": "여기서는 자른 선이 몸체의 {parts}개 부분을 가로지릅니다. 가장 큰 부분만 관절을 받고, 나머지는 잘려서 떨어질 수 있습니다.",
   "flexi.byHand": "관절 직접 배치",
   "flexi.byHandHint": "몸체를 클릭하면 클릭한 부분에 관절을 추가합니다(Shift+클릭: 그곳에서 자른 선이 가로지르는 모든 부분에). 관절 위의 핸들을 드래그하면 옮길 수 있습니다.",
