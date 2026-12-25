@@ -830,7 +830,7 @@ export const MESSAGES_SL: Partial<Record<MessageKey | PluralMessageKey, string>>
   "status.flexiFolded": "Flexi členi narejeni: {links} trakov z {joints} tečaji, vsak se upogne do {swing}° gor in dol. Natisni jih tako, kot ležijo, v enem kosu.",
   "status.flexiTestMade": "{count} testne palice ob telesu, z zračnostjo {sizes} mm. Natisni jih in vzemi zračnost tiste, ki se prosto premika brez klopotanja.",
   "status.flexiBalled": "Flexi členi narejeni: {links} členov z {joints} krogličnimi zgibi, vsak se suka in zvija do {swing}° v vse smeri. Natisni jih, kot ležijo, v enem kosu.",
-  "status.flexiBarrelled": "Flexi členi narejeni: {links} členov z {joints} skritimi valjčnimi zgibi, vsak se pregne do {swing}° gor in dol. Natisnite jih, kot ležijo, v enem kosu.",
+  "status.flexiBarrelled": "Flexi členi narejeni: {links} členov z {joints} skritimi valjčnimi zgibi, vsak se pregne do {swing}° gor in dol. Natisni jih, kot ležijo, v enem kosu.",
   "status.flexiPinned": "Flexi členi narejeni: {links} členov z {joints} zatičnimi zgibi, vsak se zasuka do {swing}° na obe strani. Natisni jih, kot ležijo, v enem kosu.",
   "status.flexiLiving": "Filmski tečaji izrezani: {joints} tankih tečajev čez telo, vsak se prepogne do {swing}° navzgor. Tiskaj iz PETG, TPU ali najlona: PLA po nekaj upogibih poči.",
   "status.flexiChained": "Flexi členi narejeni: {links} členov z {joints} verižnimi sklepi, vsak se obrne do {swing}° vstran ter gor in dol. Natisni jih tako, kot ležijo, v enem kosu.",

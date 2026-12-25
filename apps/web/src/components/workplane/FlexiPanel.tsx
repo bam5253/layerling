@@ -420,8 +420,8 @@ export function FlexiPanel({
       {preview?.smallest && !preview.checking ? (
         <span className="shell-openings-summary">
           {t("flexi.measured", {
-            width: preview.smallest.width.toFixed(1),
-            height: preview.smallest.height.toFixed(1),
+            width: Math.round(preview.smallest.width * 10) / 10,
+            height: Math.round(preview.smallest.height * 10) / 10,
             needWidth: flexiNeeds(settings.bend, settings.foldStyle, settings.barrelCount).width,
             needHeight: flexiNeeds(settings.bend, settings.foldStyle, settings.barrelCount).height,
           })}
